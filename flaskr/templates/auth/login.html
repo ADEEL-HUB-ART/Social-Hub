@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+
+{% block title %}Log In — SocialHub{% endblock %}
+
+{% block content %}
+<div class="hero-section">
+    <div class="container">
+        <div class="row align-items-center justify-content-center" style="min-height: calc(100vh - 56px);">
+            <div class="col-lg-6 auth-left d-none d-lg-block">
+                <h1>SocialHub</h1>
+                <p>SocialHub helps you connect and share with the people in your life.</p>
+            </div>
+            <div class="col-lg-5 col-md-8 col-sm-10">
+                <div class="auth-card">
+                    <form method="POST">
+                        {{ form.hidden_tag() }}
+
+                        <div class="mb-3">
+                            {{ form.username(class="form-control" + (" is-invalid" if form.username.errors else ""),
+                            placeholder="Username") }}
+                            {% if form.username.errors %}
+                            <div class="invalid-feedback">
+                                {% for error in form.username.errors %}{{ error }}{% endfor %}
+                            </div>
+                            {% endif %}
+                        </div>
+
+                        <div class="mb-3">
+                            {{ form.password(class="form-control" + (" is-invalid" if form.password.errors else ""),
+                            placeholder="Password") }}
+                            {% if form.password.errors %}
+                            <div class="invalid-feedback">
+                                {% for error in form.password.errors %}{{ error }}{% endfor %}
+                            </div>
+                            {% endif %}
+                        </div>
+
+                        <button type="submit" class="btn-fb-primary mb-3">Log In</button>
+
+                        <div class="text-center mb-3">
+                            <a href="{{ url_for('auth.forgot_password') }}" class="small">Forgot password?</a>
+                        </div>
+
+                        <hr>
+
+                        <div class="text-center">
+                            <a href="{{ url_for('auth.register') }}" class="btn-fb-green"
+                                style="text-decoration:none; display:inline-block;">
+                                Create New Account
+                            </a>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

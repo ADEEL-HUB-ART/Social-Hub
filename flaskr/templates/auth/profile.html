@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+
+{% block title %}Edit Profile — SocialHub{% endblock %}
+
+{% block content %}
+<div style="max-width: 680px; margin: 16px auto; padding: 0 16px;">
+    <div class="card">
+        <div class="card-body p-4">
+            <h4 class="fw-bold mb-4">
+                <i class="fas fa-cog me-2 text-primary"></i>Edit Profile
+            </h4>
+
+            <!-- Current Profile Preview -->
+            <div class="text-center mb-4">
+                {% if current_user.cover_photo %}
+                <div class="position-relative"
+                    style="margin:-24px -24px 16px; border-radius:8px 8px 0 0; overflow:hidden;">
+                    <img src="{{ url_for('static', filename='uploads/' + current_user.cover_photo) }}" class="w-100"
+                        style="height:150px; object-fit:cover;">
+                </div>
+                {% endif %}
+                <img src="{{ url_for('static', filename='uploads/' + current_user.avatar) }}"
+                    class="rounded-circle mb-2" width="80" height="80"
+                    style="object-fit:cover; border:3px solid var(--fb-card); {% if current_user.cover_photo %}margin-top:-56px;{% endif %}"
+                    onerror="this.src='{{ url_for('static', filename='images/default-avatar.svg') }}'">
+                <h5 class="fw-bold mb-0">{{ current_user.full_name }}</h5>
+                <p class="text-muted small">@{{ current_user.username }}</p>
+            </div>
+
+            <form method="POST" enctype="multipart/form-data">
+                {{ form.hidden_tag() }}
+
+                <div class="row mb-3">
+                    <div class="col-6">
+                        {{ form.first_name.label(class="form-label fw-bold small") }}
+                        {{ form.first_name(class="form-control") }}
+                    </div>
+                    <div class="col-6">
+                        {{ form.last_name.label(class="form-label fw-bold small") }}
+                        {{ form.last_name(class="form-control") }}
+                    </div>
+                </div>
+
+                <div class="mb-3">
+                    {{ form.bio.label(class="form-label fw-bold small") }}
+                    {{ form.bio(class="form-control", rows="3", placeholder="Tell people about yourself...") }}
+                </div>
+
+                <div class="row mb-3">
+                    <div class="col-6">
+                        {{ form.avatar.label(class="form-label fw-bold small") }}
+                        {{ form.avatar(class="form-control form-control-sm") }}
+                        <small class="text-muted">JPG, PNG, or WebP</small>
+                    </div>
+                    <div class="col-6">
+                        {{ form.cover_photo.label(class="form-label fw-bold small") }}
+                        {{ form.cover_photo(class="form-control form-control-sm") }}
+                        <small class="text-muted">Recommended: 940×300 px</small>
+                    </div>
+                </div>
+
+                <div class="mb-3">
+                    <div class="form-check">
+                        {{ form.newsletter_enabled(class="form-check-input") }}
+                        {{ form.newsletter_enabled.label(class="form-check-label small") }}
+                    </div>
+                </div>
+
+                <div class="d-flex gap-2">
+                    <button type="submit" class="btn btn-primary">
+                        <i class="fas fa-save me-1"></i>Save Changes
+                    </button>
+                    <a href="{{ url_for('auth.user_profile', username=current_user.username) }}" class="btn btn-light">
+                        View Profile
+                    </a>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}

@@ -1,0 +1,160 @@
+{% extends "base.html" %}
+
+{% block title %}Friends — SocialHub{% endblock %}
+
+{% block content %}
+<div style="max-width: 800px; margin: 24px auto; padding: 0 16px;">
+
+    <div class="row">
+        <!-- Sidebar Navigation -->
+        <div class="col-md-4 mb-4">
+            <div class="card p-3">
+                <h5 class="fw-bold mb-3">Friends</h5>
+                <div class="nav flex-column nav-pills" id="friends-tabs" role="tablist" aria-orientation="vertical">
+                    <button class="nav-link active text-start mb-2" id="v-pills-all-tab" data-bs-toggle="pill"
+                        data-bs-target="#v-pills-all" type="button" role="tab" aria-selected="true">
+                        <i class="fas fa-user-friends fa-fw me-2"></i> All Friends
+                    </button>
+                    <button class="nav-link text-start mb-2" id="v-pills-requests-tab" data-bs-toggle="pill"
+                        data-bs-target="#v-pills-requests" type="button" role="tab" aria-selected="false">
+                        <i class="fas fa-user-plus fa-fw me-2"></i> Friend Requests
+                        {% if requests_received %}
+                        <span class="badge bg-danger rounded-pill float-end">{{ requests_received|length }}</span>
+                        {% endif %}
+                    </button>
+                    <button class="nav-link text-start" id="v-pills-sent-tab" data-bs-toggle="pill"
+                        data-bs-target="#v-pills-sent" type="button" role="tab" aria-selected="false">
+                        <i class="fas fa-paper-plane fa-fw me-2"></i> Sent Requests
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Main Content Area -->
+        <div class="col-md-8">
+            <div class="tab-content" id="v-pills-tabContent">
+
+                <!-- All Friends Tab -->
+                <div class="tab-pane fade show active" id="v-pills-all" role="tabpanel"
+                    aria-labelledby="v-pills-all-tab">
+                    <div class="card p-4">
+                        <h5 class="fw-bold mb-4 border-bottom pb-2">All Friends ({{ friends|length }})</h5>
+
+                        {% if friends %}
+                        <div class="row g-3">
+                            {% for friend in friends %}
+                            <div class="col-sm-6">
+                                <div class="d-flex align-items-center p-3 border rounded"
+                                    style="background: var(--fb-bg);">
+                                    <a href="{{ url_for('auth.user_profile', username=friend.username) }}">
+                                        <img src="{{ url_for('static', filename='uploads/' + friend.avatar) }}"
+                                            class="rounded-circle me-3" width="60" height="60" style="object-fit:cover;"
+                                            onerror="this.src='{{ url_for('static', filename='images/default-avatar.svg') }}'">
+                                    </a>
+                                    <div class="flex-grow-1">
+                                        <a href="{{ url_for('auth.user_profile', username=friend.username) }}"
+                                            class="text-decoration-none fw-bold"
+                                            style="color:var(--fb-text); display:block; line-height:1.2;">{{
+                                            friend.full_name }}</a>
+                                        <small class="text-muted">@{{ friend.username }}</small>
+                                    </div>
+                                    <div class="dropdown">
+                                        <button class="btn btn-light btn-sm rounded-circle" data-bs-toggle="dropdown">
+                                            <i class="fas fa-ellipsis-h"></i>
+                                        </button>
+                                        <ul class="dropdown-menu dropdown-menu-end">
+                                            <li><button class="dropdown-item text-danger"
+                                                    onclick="removeFriend({{ friend.id }})"><i
+                                                        class="fas fa-user-times me-2"></i>Unfriend</button></li>
+                                        </ul>
+                                    </div>
+                                </div>
+                            </div>
+                            {% endfor %}
+                        </div>
+                        {% else %}
+                        <div class="text-center py-5">
+                            <i class="fas fa-user-friends fa-3x text-muted mb-3"></i>
+                            <h6 class="text-muted">You don't have any friends yet.</h6>
+                        </div>
+                        {% endif %}
+                    </div>
+                </div>
+
+                <!-- Received Requests Tab -->
+                <div class="tab-pane fade" id="v-pills-requests" role="tabpanel" aria-labelledby="v-pills-requests-tab">
+                    <div class="card p-4">
+                        <h5 class="fw-bold mb-4 border-bottom pb-2">Friend Requests</h5>
+
+                        {% if requests_received %}
+                        <div class="d-flex flex-column gap-3">
+                            {% for req in requests_received %}
+                            <div class="d-flex align-items-center p-3 border rounded" style="background: var(--fb-bg);">
+                                <a href="{{ url_for('auth.user_profile', username=req.sender.username) }}">
+                                    <img src="{{ url_for('static', filename='uploads/' + req.sender.avatar) }}"
+                                        class="rounded-circle me-3" width="60" height="60" style="object-fit:cover;"
+                                        onerror="this.src='{{ url_for('static', filename='images/default-avatar.svg') }}'">
+                                </a>
+                                <div class="flex-grow-1">
+                                    <a href="{{ url_for('auth.user_profile', username=req.sender.username) }}"
+                                        class="text-decoration-none fw-bold"
+                                        style="color:var(--fb-text); display:block;">{{ req.sender.full_name }}</a>
+                                    <small class="text-muted">{{ req.created_at.strftime('%b %d') }}</small>
+                                </div>
+                                <div class="d-flex gap-2">
+                                    <button class="btn btn-primary btn-sm px-3"
+                                        onclick="acceptFriend({{ req.sender.id }})">Confirm</button>
+                                    <button class="btn btn-light btn-sm px-3"
+                                        onclick="declineFriend({{ req.sender.id }})">Delete</button>
+                                </div>
+                            </div>
+                            {% endfor %}
+                        </div>
+                        {% else %}
+                        <div class="text-center py-5">
+                            <i class="fas fa-inbox fa-3x text-muted mb-3"></i>
+                            <h6 class="text-muted">No pending friend requests.</h6>
+                        </div>
+                        {% endif %}
+                    </div>
+                </div>
+
+                <!-- Sent Requests Tab -->
+                <div class="tab-pane fade" id="v-pills-sent" role="tabpanel" aria-labelledby="v-pills-sent-tab">
+                    <div class="card p-4">
+                        <h5 class="fw-bold mb-4 border-bottom pb-2">Sent Requests</h5>
+
+                        {% if requests_sent %}
+                        <div class="d-flex flex-column gap-3">
+                            {% for req in requests_sent %}
+                            <div class="d-flex align-items-center p-3 border rounded" style="background: var(--fb-bg);">
+                                <a href="{{ url_for('auth.user_profile', username=req.receiver.username) }}">
+                                    <img src="{{ url_for('static', filename='uploads/' + req.receiver.avatar) }}"
+                                        class="rounded-circle me-3" width="60" height="60" style="object-fit:cover;"
+                                        onerror="this.src='{{ url_for('static', filename='images/default-avatar.svg') }}'">
+                                </a>
+                                <div class="flex-grow-1">
+                                    <a href="{{ url_for('auth.user_profile', username=req.receiver.username) }}"
+                                        class="text-decoration-none fw-bold"
+                                        style="color:var(--fb-text); display:block;">{{ req.receiver.full_name }}</a>
+                                </div>
+                                <div>
+                                    <button class="btn btn-light btn-sm"
+                                        onclick="declineFriend({{ req.receiver.id }})">Cancel Request</button>
+                                </div>
+                            </div>
+                            {% endfor %}
+                        </div>
+                        {% else %}
+                        <div class="text-center py-5">
+                            <p class="text-muted">You haven't sent any friend requests.</p>
+                        </div>
+                        {% endif %}
+                    </div>
+                </div>
+
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

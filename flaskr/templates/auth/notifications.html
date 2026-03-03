@@ -1,0 +1,76 @@
+{% extends 'base.html' %}
+
+{% block title %}Notifications{% endblock %}
+
+{% block content %}
+<div class="container mt-5 pt-5">
+    <h2 class="mb-4"><i class="fas fa-bell"></i> Notifications</h2>
+    
+    {% if notifications.items %}
+        <div class="list-group">
+            {% for notif in notifications.items %}
+                <div class="list-group-item {% if not notif.is_read %}bg-light{% endif %}">
+                    <div class="d-flex align-items-center">
+                        <img src="{{ url_for('static', filename='images/default-avatar.svg') }}" 
+                             class="rounded-circle me-3" width="40" height="40">
+                        <div class="flex-grow-1">
+                            {% if notif.type == 'follow' %}
+                                <strong>{{ notif.actor.full_name }}</strong> started following you
+                                <a href="{{ url_for('auth.user_profile', username=notif.actor.username) }}" 
+                                   class="btn btn-sm btn-primary ms-2">View Profile</a>
+                            
+                            {% elif notif.type == 'like' %}
+                                <strong>{{ notif.actor.full_name }}</strong> liked your post
+                                <a href="{{ url_for('blog.post', id=notif.post_id) }}" 
+                                   class="text-decoration-none">"{{ notif.post.title }}"</a>
+                            
+                            {% elif notif.type == 'comment' %}
+                                <strong>{{ notif.actor.full_name }}</strong> commented on your post
+                                <a href="{{ url_for('blog.post', id=notif.post_id) }}" 
+                                   class="text-decoration-none">"{{ notif.post.title }}"</a>
+                            {% endif %}
+                            
+                            <div class="text-muted small">
+                                <i class="fas fa-clock"></i> {{ notif.created_at.strftime('%B %d, %Y at %I:%M %p') }}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            {% endfor %}
+        </div>
+        
+        <!-- Pagination -->
+        {% if notifications.pages > 1 %}
+        <nav class="mt-4">
+            <ul class="pagination justify-content-center">
+                {% if notifications.has_prev %}
+                <li class="page-item">
+                    <a class="page-link" href="{{ url_for('auth.notifications', page=notifications.prev_num) }}">Previous</a>
+                </li>
+                {% endif %}
+                
+                {% for page_num in notifications.iter_pages() %}
+                    {% if page_num %}
+                    <li class="page-item {% if page_num == notifications.page %}active{% endif %}">
+                        <a class="page-link" href="{{ url_for('auth.notifications', page=page_num) }}">{{ page_num }}</a>
+                    </li>
+                    {% endif %}
+                {% endfor %}
+                
+                {% if notifications.has_next %}
+                <li class="page-item">
+                    <a class="page-link" href="{{ url_for('auth.notifications', page=notifications.next_num) }}">Next</a>
+                </li>
+                {% endif %}
+            </ul>
+        </nav>
+        {% endif %}
+    {% else %}
+        <div class="alert alert-info text-center">
+            <i class="fas fa-bell-slash fa-3x mb-3"></i>
+            <h5>No notifications yet</h5>
+            <p>When someone follows you, likes your post, or comments, you'll see it here!</p>
+        </div>
+    {% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,425 @@
+{% extends "base.html" %}
+
+{% block title %}SocialHub — Home{% endblock %}
+
+{% block content %}
+{% if current_user.is_authenticated %}
+<div class="feed-layout" style="padding-top: 16px;">
+    <!-- ========== LEFT SIDEBAR ========== -->
+    <aside class="sidebar sidebar-left">
+        <a class="sidebar-link" href="{{ url_for('auth.user_profile', username=current_user.username) }}">
+            <img src="{{ url_for('static', filename='uploads/' + current_user.avatar) }}" class="rounded-circle"
+                width="28" height="28" style="object-fit:cover;"
+                onerror="this.src='{{ url_for('static', filename='images/default-avatar.svg') }}'">
+            {{ current_user.full_name }}
+        </a>
+        <a class="sidebar-link" href="{{ url_for('main.friends') }}">
+            <i class="fas fa-user-friends text-primary"></i> Friends
+        </a>
+        <a class="sidebar-link" href="{{ url_for('messages.inbox') }}">
+            <i class="fas fa-comment-dots text-primary"></i> Messages
+        </a>
+        <a class="sidebar-link" href="{{ url_for('auth.notifications') }}">
+            <i class="fas fa-bell text-primary"></i> Notifications
+        </a>
+        <a class="sidebar-link" href="{{ url_for('main.videos') }}">
+            <i class="fas fa-tv text-primary"></i> Watch
+        </a>
+        {% if current_user.is_editor %}
+        <a class="sidebar-link" href="{{ url_for('blog.create') }}">
+            <i class="fas fa-pen text-primary"></i> Write Post
+        </a>
+        {% endif %}
+
+    </aside>
+
+    <!-- ========== CENTER FEED ========== -->
+    <section class="feed-center">
+        <!-- Stories Row (Facebook-style cards) -->
+        <div class="stories-card-row">
+            {% if has_story and latest_story_path %}
+            <!-- Your active story card -->
+            <div class="story-card has-story" onclick="viewStory(_currentUserId)">
+                <img src="{{ url_for('static', filename='uploads/' + latest_story_path) }}"
+                    onerror="this.src='{{ url_for('static', filename='uploads/' + current_user.avatar) }}'"
+                    alt="Your Story" class="story-card-bg">
+                <div class="story-card-avatar-ring active">
+                    <img src="{{ url_for('static', filename='uploads/' + current_user.avatar) }}"
+                        onerror="this.src='{{ url_for('static', filename='images/default-avatar.svg') }}'"
+                        alt="{{ current_user.first_name }}">
+                </div>
+                <span class="story-card-name">Your Story</span>
+            </div>
+            {% endif %}
+
+            <!-- Create / Add Story Card -->
+            <label for="story-upload" class="story-card story-card-create">
+                <div class="story-card-img">
+                    <img src="{{ url_for('static', filename='uploads/' + current_user.avatar) }}"
+                        onerror="this.src='{{ url_for('static', filename='images/default-avatar.svg') }}'"
+                        alt="Your Story">
+                </div>
+                <div class="story-card-create-bottom">
+                    <span class="story-card-plus"><i class="fas fa-plus"></i></span>
+                    <span class="story-card-label">{% if has_story %}Add<br>story{% else %}Create<br>story{% endif
+                        %}</span>
+                </div>
+            </label>
+            <input type="file" id="story-upload" accept="image/*,video/*" style="display:none;"
+                onchange="uploadStory(this)">
+
+            <!-- Other users' story cards -->
+            {% for user in recent_users[:8] %}
+            <div class="story-card {% if user.stories|selectattr('expires_at', 'gt', now)|list %}has-story{% endif %}"
+                onclick="viewStory({{ user.id }}, '{{ user.first_name }}')">
+                <img src="{{ url_for('static', filename='uploads/' + user.avatar) }}"
+                    onerror="this.src='{{ url_for('static', filename='images/default-avatar.svg') }}'"
+                    alt="{{ user.first_name }}" class="story-card-bg">
+                <div
+                    class="story-card-avatar-ring {% if user.stories|selectattr('expires_at', 'gt', now)|list %}active{% endif %}">
+                    <img src="{{ url_for('static', filename='uploads/' + user.avatar) }}"
+                        onerror="this.src='{{ url_for('static', filename='images/default-avatar.svg') }}'"
+                        alt="{{ user.first_name }}">
+                </div>
+                <span class="story-card-name">{{ user.first_name }}</span>
+            </div>
+            {% endfor %}
+        </div>
+
+        <!-- Create Post Box -->
+        <div class="card mb-3">
+            <div class="create-post-box">
+                <div class="d-flex align-items-center gap-3 w-100">
+                    <img src="{{ url_for('static', filename='uploads/' + current_user.avatar) }}" class="rounded-circle"
+                        width="40" height="40" style="object-fit:cover; flex-shrink:0;"
+                        onerror="this.src='{{ url_for('static', filename='images/default-avatar.svg') }}'">
+                    <a href="{{ url_for('blog.create') }}" class="post-prompt flex-grow-1">
+                        What's on your mind, {{ current_user.first_name }}?
+                    </a>
+                </div>
+                <div class="create-post-actions">
+                    <a href="{{ url_for('blog.create') }}">
+                        <i class="fas fa-video text-danger"></i> <span>Live Video</span>
+                    </a>
+                    <a href="{{ url_for('blog.create') }}">
+                        <i class="fas fa-images text-success"></i> <span>Photo/Video</span>
+                    </a>
+                    <a href="{{ url_for('blog.create') }}">
+                        <i class="fas fa-smile text-warning"></i> <span>Feeling</span>
+                    </a>
+                </div>
+            </div>
+        </div>
+
+        <!-- Posts Feed -->
+        {% if posts.items %}
+        <div id="feed-container">
+            {% for post in posts.items %}
+            {% include 'blog/_post_card.html' %}
+            {% endfor %}
+        </div>
+
+        <!-- Infinite Scroll Loader -->
+        {% if posts.has_next %}
+        <div id="scroll-sentinel" data-next-page="{{ posts.next_num }}" class="text-center py-4">
+            <div class="spinner-border text-primary" role="status" style="width:2rem;height:2rem;">
+                <span class="visually-hidden">Loading...</span>
+            </div>
+        </div>
+        {% endif %}
+        {% else %}
+        <div class="card p-5 text-center">
+            <i class="far fa-newspaper fa-4x text-muted mb-3"></i>
+            <h4>No posts yet</h4>
+            <p class="text-muted">Be the first to share something!</p>
+            {% if current_user.is_editor %}
+            <a href="{{ url_for('blog.create') }}" class="btn btn-primary mx-auto" style="width:fit-content;">
+                <i class="fas fa-pen me-2"></i>Create Post
+            </a>
+            {% endif %}
+        </div>
+        {% endif %}
+    </section>
+
+    <!-- ========== RIGHT SIDEBAR ========== -->
+    <aside class="sidebar sidebar-right">
+        <div class="sidebar-heading">Contacts</div>
+        {% for user in recent_users[:10] %}
+        <a class="sidebar-link" href="{{ url_for('messages.chat', user_id=user.id) }}">
+            <div style="position:relative;">
+                <img src="{{ url_for('static', filename='uploads/' + user.avatar) }}" class="rounded-circle" width="32"
+                    height="32" style="object-fit:cover;"
+                    onerror="this.src='{{ url_for('static', filename='images/default-avatar.svg') }}'">
+                {% if user.is_online %}<span class="online-dot"></span>{% endif %}
+            </div>
+            {{ user.full_name }}
+        </a>
+        {% endfor %}
+
+        <div class="sidebar-heading" style="margin-top:20px;">Suggestions</div>
+        {% for user in recent_users[10:15] %}
+        <a class="sidebar-link" href="{{ url_for('auth.user_profile', username=user.username) }}">
+            <img src="{{ url_for('static', filename='uploads/' + user.avatar) }}" class="rounded-circle" width="32"
+                height="32" style="object-fit:cover;"
+                onerror="this.src='{{ url_for('static', filename='images/default-avatar.svg') }}'">
+            {{ user.full_name }}
+        </a>
+        {% endfor %}
+
+        <div style="padding: 16px 10px; font-size: 0.75rem; color: var(--fb-text-secondary); margin-top: 20px;">
+            &copy; 2026 SocialHub &middot;
+            <a href="{{ url_for('main.about') }}">About</a> &middot;
+            <a href="{{ url_for('main.contact') }}">Contact</a>
+        </div>
+    </aside>
+</div>
+
+{% else %}
+<!-- ========== HERO (LOGGED OUT) ========== -->
+<div class="hero-section">
+    <div class="container">
+        <div class="row align-items-center justify-content-center" style="min-height: calc(100vh - 56px);">
+            <div class="col-lg-6 auth-left d-none d-lg-block">
+                <h1>SocialHub</h1>
+                <p>Connect with friends and the world around you on SocialHub.</p>
+            </div>
+            <div class="col-lg-5 col-md-8">
+                <div class="auth-card">
+                    <form method="GET" action="{{ url_for('auth.login') }}">
+                        <h2 class="text-center mb-3" style="color:var(--fb-blue); font-size:2rem; font-weight:800;">
+                            SocialHub</h2>
+                        <p class="text-center text-muted mb-4">Connect with friends, share your stories, and inspire the
+                            world.</p>
+                        <a href="{{ url_for('auth.login') }}" class="btn-fb-primary d-block text-center mb-3"
+                            style="text-decoration:none;">Log In</a>
+                        <div class="text-center mb-3">
+                            <a href="{{ url_for('auth.forgot_password') }}" class="text-primary small">Forgot
+                                password?</a>
+                        </div>
+                        <hr>
+                        <div class="text-center">
+                            <a href="{{ url_for('auth.register') }}" class="btn-fb-green"
+                                style="text-decoration:none; display:inline-block;">
+                                Create New Account
+                            </a>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endif %}
+
+<script>
+    const _csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
+    const _currentUserId = {{ current_user.id if current_user.is_authenticated else 'null' }};
+
+    function likePost(postId) {
+        const formData = new FormData();
+        formData.append('csrf_token', _csrf);
+
+        fetch('/blog/post/' + postId + '/like', {
+            method: 'POST',
+            body: formData
+        })
+            .then(r => r.json())
+            .then(data => {
+                const btn = document.getElementById('like-btn-' + postId);
+                const count = document.getElementById('like-count-' + postId);
+                const icon = btn.querySelector('i');
+                if (data.liked) {
+                    icon.classList.remove('far');
+                    icon.classList.add('fas');
+                    btn.classList.add('liked');
+                } else {
+                    icon.classList.remove('fas');
+                    icon.classList.add('far');
+                    btn.classList.remove('liked');
+                }
+                count.innerHTML = '<i class="fas fa-thumbs-up"></i> ' + data.like_count;
+            });
+    }
+
+    function toggleComments(postId) {
+        document.getElementById('comments-' + postId).classList.toggle('d-none');
+    }
+
+    function addComment(event, postId) {
+        event.preventDefault();
+        const input = document.getElementById('comment-input-' + postId);
+        const content = input.value.trim();
+        if (!content) return;
+
+        const formData = new FormData();
+        formData.append('content', content);
+        formData.append('csrf_token', _csrf);
+
+        fetch('/blog/post/' + postId + '/comment', {
+            method: 'POST',
+            body: formData
+        })
+            .then(r => r.json())
+            .then(data => {
+                if (data.success) {
+                    input.value = '';
+                    const list = document.getElementById('comments-list-' + postId);
+                    list.insertAdjacentHTML('beforeend', `
+                        <div class="d-flex gap-2 mb-2" id="comment-${data.comment.id}">
+                            <img src="/static/uploads/${data.comment.author_avatar || 'default.jpg'}"
+                                 class="comment-avatar"
+                                 onerror="this.src='/static/images/default-avatar.svg'">
+                            <div class="flex-grow-1">
+                                <div class="comment-bubble">
+                                    <strong>${data.comment.author}</strong>
+                                    <p class="mb-0">${data.comment.content}</p>
+                                </div>
+                                <div class="comment-actions mt-1 ms-2">
+                                    <small class="text-muted" style="font-size:0.75rem;">Just now</small>
+                                    <span class="mx-1 text-muted">·</span>
+                                    <button type="button"
+                                            onclick="likeComment(${data.comment.id})"
+                                            class="btn btn-link p-0 border-0 text-decoration-none fw-bold text-muted"
+                                            id="like-comment-btn-${data.comment.id}"
+                                            style="font-size:0.7rem;">
+                                        Like
+                                    </button>
+                                    <span class="text-muted small ms-1 d-none"
+                                          id="like-comment-count-${data.comment.id}"></span>
+                                    <span class="mx-1 text-muted">·</span>
+                                    <button type="button"
+                                            onclick="toggleReplyForm(${data.comment.id})"
+                                            class="btn btn-link p-0 border-0 text-decoration-none fw-bold text-muted"
+                                            style="font-size:0.7rem;">
+                                        Reply
+                                    </button>
+                                    <span class="mx-1 text-muted">·</span>
+                                    <button type="button"
+                                            onclick="deleteComment(${data.comment.id}, ${postId})"
+                                            class="btn btn-link p-0 border-0 text-decoration-none fw-bold text-danger"
+                                            style="font-size:0.7rem;">
+                                        Delete
+                                    </button>
+                                </div>
+                                <div class="reply-form d-none mt-2" id="reply-form-${data.comment.id}">
+                                    <div class="d-flex gap-2">
+                                        <img src="/static/uploads/${data.comment.author_avatar || 'default.jpg'}"
+                                             class="rounded-circle" width="24" height="24"
+                                             onerror="this.src='/static/images/default-avatar.svg'">
+                                        <input type="text"
+                                               class="form-control form-control-sm"
+                                               placeholder="Write a reply..."
+                                               id="reply-input-${data.comment.id}"
+                                               onkeypress="if(event.key==='Enter') replyComment(${data.comment.id})">
+                                    </div>
+                                </div>
+                                <div class="ms-4 mt-2" id="replies-${data.comment.id}"></div>
+                            </div>
+                        </div>
+                    `);
+                    const countEl = document.getElementById('comment-count-' + postId);
+                    const num = parseInt(countEl.textContent) || 0;
+                    countEl.textContent = (num + 1) + ' comments';
+                }
+            });
+    }
+
+    function uploadStory(input) {
+        if (input.files && input.files[0]) {
+            const file = input.files[0];
+            if (!file.type.startsWith('image/') && !file.type.startsWith('video/')) {
+                alert('Please select an image or video file');
+                return;
+            }
+            if (file.type.startsWith('video/')) {
+                const video = document.createElement('video');
+                video.preload = 'metadata';
+                video.onloadedmetadata = function () {
+                    window.URL.revokeObjectURL(video.src);
+                    if (video.duration > 10) { alert('Video must be 10 seconds or less'); return; }
+                    uploadStoryFile(file);
+                };
+                video.src = URL.createObjectURL(file);
+            } else {
+                uploadStoryFile(file);
+            }
+        }
+    }
+
+    function uploadStoryFile(file) {
+        const formData = new FormData();
+        formData.append('file', file);
+        formData.append('csrf_token', _csrf);
+        fetch('/upload-story', { method: 'POST', body: formData })
+            .then(r => r.json())
+            .then(data => {
+                if (data.success) {
+                    alert('Story uploaded! Visible for 24 hours.');
+                    if (_currentUserId) {
+                        window.location.href = '/story/' + _currentUserId;
+                    } else {
+                        location.reload();
+                    }
+                }
+                else { alert('Error: ' + data.error); }
+            })
+            .catch(() => alert('Upload failed.'));
+    }
+
+    function viewStory(userId, username) {
+        window.location.href = '/story/' + userId;
+    }
+
+    // Infinite Scroll Implementation
+    document.addEventListener('DOMContentLoaded', () => {
+        let sentinel = document.getElementById('scroll-sentinel');
+        if (!sentinel) return;
+
+        const observer = new IntersectionObserver((entries) => {
+            if (entries[0].isIntersecting) {
+                loadMorePosts();
+            }
+        });
+
+        observer.observe(sentinel);
+
+        let isLoading = false;
+
+        function loadMorePosts() {
+            if (isLoading) return;
+            const nextPage = sentinel.getAttribute('data-next-page');
+            if (!nextPage) return;
+
+            isLoading = true;
+            fetch(`/api/posts?page=${nextPage}`)
+                .then(r => r.json())
+                .then(data => {
+                    isLoading = false;
+                    const container = document.getElementById('feed-container');
+                    data.posts.forEach(post => {
+                        if (post.html) {
+                            const div = document.createElement('div');
+                            div.innerHTML = post.html;
+                            container.appendChild(div.firstElementChild);
+                        }
+                    });
+
+                    if (data.has_next) {
+                        sentinel.setAttribute('data-next-page', data.next_num);
+                    } else {
+                        sentinel.remove();
+                        sentinel = null;
+                        const endMsg = document.createElement('div');
+                        endMsg.className = 'text-center py-4 text-muted';
+                        endMsg.innerHTML = '<i class="fas fa-check-circle me-2"></i>You\'ve caught up on all posts.';
+                        document.querySelector('.feed-center').appendChild(endMsg);
+                    }
+                })
+                .catch(err => {
+                    console.error('Error loading posts:', err);
+                    isLoading = false;
+                });
+        }
+    });
+</script>
+{% endblock %}

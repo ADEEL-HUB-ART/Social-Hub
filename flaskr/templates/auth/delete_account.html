@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+
+{% block title %}Delete Account — SocialHub{% endblock %}
+
+{% block content %}
+<div class="d-flex align-items-center justify-content-center"
+    style="min-height: calc(100vh - var(--nav-height) - 80px);">
+    <div class="card" style="max-width: 480px; width: 100%; padding: 32px;">
+        <div class="text-center mb-4">
+            <div
+                style="width: 64px; height: 64px; background: var(--fb-danger); border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; margin-bottom: 16px;">
+                <i class="fas fa-exclamation-triangle" style="font-size: 1.8rem; color: white;"></i>
+            </div>
+            <h4 style="font-weight: 700; color: var(--fb-danger);">Delete Your Account</h4>
+            <p class="text-muted" style="font-size: 0.95rem;">
+                This action is <strong>permanent and irreversible</strong>. All your posts, comments, messages, and data
+                will be permanently deleted.
+            </p>
+        </div>
+
+        <form method="POST" action="{{ url_for('auth.delete_account') }}">
+            {{ csrf_token() if csrf_token is defined else '' }}
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+            <div class="mb-3">
+                <label class="form-label fw-bold">Enter your password to confirm:</label>
+                <input type="password" name="password" class="form-control" required
+                    placeholder="Your current password">
+            </div>
+
+            <div class="d-flex gap-3">
+                <a href="{{ url_for('auth.profile') }}" class="btn btn-light flex-grow-1">Cancel</a>
+                <button type="submit" class="btn btn-danger flex-grow-1"
+                    onclick="return confirm('Are you absolutely sure? This cannot be undone!')">
+                    <i class="fas fa-trash me-2"></i>Delete Account
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}

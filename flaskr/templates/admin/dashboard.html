@@ -1,0 +1,186 @@
+{% extends 'base.html' %}
+
+{% block title %}Admin Dashboard{% endblock %}
+
+{% block content %}
+<div class="container-fluid mt-5 pt-5">
+    <h1 class="mb-4">
+        <i class="fas fa-tachometer-alt"></i> Admin Dashboard
+    </h1>
+
+    <!-- Statistics Cards -->
+    <div class="row mb-4">
+        <div class="col-lg-3 col-md-6 mb-3">
+            <div class="card bg-primary text-white h-100">
+                <div class="card-body">
+                    <h6 class="card-title">Total Users</h6>
+                    <h2 class="mb-0">{{ stats.total_users }}</h2>
+                    <small>{{ stats.active_users }} active</small>
+                </div>
+            </div>
+        </div>
+        <div class="col-lg-3 col-md-6 mb-3">
+            <div class="card bg-success text-white h-100">
+                <div class="card-body">
+                    <h6 class="card-title">Published Posts</h6>
+                    <h2 class="mb-0">{{ stats.published_posts }}</h2>
+                    <small>{{ stats.draft_posts }} drafts</small>
+                </div>
+            </div>
+        </div>
+        <div class="col-lg-3 col-md-6 mb-3">
+            <div class="card bg-info text-white h-100">
+                <div class="card-body">
+                    <h6 class="card-title">Total Comments</h6>
+                    <h2 class="mb-0">{{ stats.total_comments }}</h2>
+                    <small class="text-warning">{{ stats.pending_comments }} pending</small>
+                </div>
+            </div>
+        </div>
+        <div class="col-lg-3 col-md-6 mb-3">
+            <div class="card bg-warning text-white h-100">
+                <div class="card-body">
+                    <h6 class="card-title">Total Views</h6>
+                    <h2 class="mb-0">{{ total_views }}</h2>
+                    <small>Across all posts</small>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Admin Navigation -->
+    <div class="card mb-4">
+        <div class="card-body">
+            <div class="btn-group flex-wrap" role="group">
+                <a href="{{ url_for('admin.manage_users') }}" class="btn btn-outline-primary">
+                    <i class="fas fa-users"></i> Manage Users
+                </a>
+                <a href="{{ url_for('admin.manage_posts') }}" class="btn btn-outline-success">
+                    <i class="fas fa-pen"></i> Manage Posts
+                </a>
+                <a href="{{ url_for('admin.manage_comments') }}" class="btn btn-outline-info">
+                    <i class="fas fa-comments"></i> Moderate Comments
+                </a>
+                <a href="{{ url_for('admin.manage_categories') }}" class="btn btn-outline-secondary">
+                    <i class="fas fa-folder"></i> Categories
+                </a>
+                <a href="{{ url_for('admin.manage_tags') }}" class="btn btn-outline-secondary">
+                    <i class="fas fa-tags"></i> Tags
+                </a>
+                <a href="{{ url_for('admin.analytics') }}" class="btn btn-outline-warning">
+                    <i class="fas fa-chart-bar"></i> Analytics
+                </a>
+            </div>
+        </div>
+    </div>
+
+    <!-- Recent Activity -->
+    <div class="row">
+        <div class="col-lg-6 mb-4">
+            <div class="card">
+                <div class="card-header bg-light">
+                    <h6 class="mb-0"><i class="fas fa-pen"></i> Recent Posts</h6>
+                </div>
+                <div class="card-body p-0">
+                    <table class="table table-sm mb-0">
+                        <tbody>
+                            {% for post in recent_posts %}
+                            <tr>
+                                <td>
+                                    <strong>{{ post.title[:30] }}</strong>
+                                    {% if not post.published %}<span class="badge bg-warning">Draft</span>{% endif %}
+                                </td>
+                                <td class="text-right text-muted small">
+                                    {{ post.created_at.strftime('%b %d') }}
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-6 mb-4">
+            <div class="card">
+                <div class="card-header bg-light">
+                    <h6 class="mb-0"><i class="fas fa-users"></i> Recent Users</h6>
+                </div>
+                <div class="card-body p-0">
+                    <table class="table table-sm mb-0">
+                        <tbody>
+                            {% for user in recent_users %}
+                            <tr>
+                                <td>
+                                    <img src="{{ url_for('static', filename='uploads/' + user.avatar) }}"
+                                         alt="{{ user.username }}"
+                                         class="rounded-circle me-2"
+                                         style="width: 25px; height: 25px; object-fit: cover;"
+                                         onerror="this.src='{{ url_for('static', filename='images/default-avatar.svg') }}'">
+                                    <strong>{{ user.full_name }}</strong>
+                                </td>
+                                <td class="text-right text-muted small">
+                                    {{ user.created_at.strftime('%b %d') }}
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="row">
+        <div class="col-lg-6 mb-4">
+            <div class="card">
+                <div class="card-header bg-light">
+                    <h6 class="mb-0"><i class="fas fa-comments"></i> Recent Comments</h6>
+                </div>
+                <div class="card-body p-0">
+                    <table class="table table-sm mb-0">
+                        <tbody>
+                            {% for comment in recent_comments %}
+                            <tr>
+                                <td>
+                                    <small>{{ comment.content[:40] }}...</small><br>
+                                    <small class="text-muted">by {{ comment.author.username }}</small>
+                                </td>
+                                <td class="text-right text-muted small">
+                                    {{ comment.created_at.strftime('%b %d') }}
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-6 mb-4">
+            <div class="card">
+                <div class="card-header bg-light">
+                    <h6 class="mb-0"><i class="fas fa-eye"></i> Top Posts</h6>
+                </div>
+                <div class="card-body p-0">
+                    <table class="table table-sm mb-0">
+                        <tbody>
+                            {% for post in top_posts %}
+                            <tr>
+                                <td>
+                                    <strong>{{ post.title[:30] }}</strong>
+                                </td>
+                                <td class="text-right text-muted small">
+                                    {{ post.views }} views
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+

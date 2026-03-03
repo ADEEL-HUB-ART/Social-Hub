@@ -1,0 +1,111 @@
+{% extends "base.html" %}
+
+{% block title %}{{ user.full_name }}'s Story — SocialHub{% endblock %}
+
+{% block content %}
+<div
+    style="position:fixed; top:0; left:0; width:100%; height:100vh; background:#000; z-index:9999; display:flex; align-items:center; justify-content:center;">
+    <div style="position:relative; width:100%; max-width:420px; height:100vh;">
+        <!-- Progress bars -->
+        <div style="position:absolute; top:12px; left:12px; right:12px; display:flex; gap:4px; z-index:10;">
+            {% for story in stories %}
+            <div style="flex:1; height:3px; background:rgba(255,255,255,0.3); border-radius:2px; overflow:hidden;">
+                <div id="progress-{{ loop.index0 }}"
+                    style="width:0%; height:100%; background:#fff; transition:width 0.1s linear;"></div>
+            </div>
+            {% endfor %}
+        </div>
+
+        <!-- Header -->
+        <div style="position:absolute; top:24px; left:12px; right:12px; display:flex; align-items:center; z-index:10;">
+            <img src="{{ url_for('static', filename='uploads/' + user.avatar) }}" class="rounded-circle me-2" width="36"
+                height="36" style="object-fit:cover; border:2px solid #fff;"
+                onerror="this.src='{{ url_for('static', filename='images/default-avatar.svg') }}'">
+            <div style="color:#fff; flex:1;">
+                <strong style="font-size:0.9rem;">{{ user.full_name }}</strong>
+                <div style="font-size:0.75rem; opacity:0.8;">{{ stories[0].created_at.strftime('%I:%M %p') }}</div>
+            </div>
+            <a href="{{ url_for('main.index') }}" style="color:#fff; font-size:1.3rem; padding:8px;">
+                <i class="fas fa-times"></i>
+            </a>
+        </div>
+
+        <!-- Story Content -->
+        <div id="story-container">
+            {% for story in stories %}
+            <div class="story-item {% if loop.index0 == 0 %}active{% endif %}" data-index="{{ loop.index0 }}">
+                {% if story.file_type == 'image' %}
+                <img src="{{ url_for('static', filename='uploads/' + story.file_path) }}"
+                    style="width:100%; height:100vh; object-fit:contain;">
+                {% else %}
+                <video src="{{ url_for('static', filename='uploads/' + story.file_path) }}"
+                    style="width:100%; height:100vh; object-fit:contain;" autoplay muted></video>
+                {% endif %}
+            </div>
+            {% endfor %}
+        </div>
+
+        <!-- Tap navigation -->
+        <div style="position:absolute; top:0; bottom:0; left:0; right:0; display:flex; z-index:5;">
+            <div style="flex:1;" onclick="prevStory()"></div>
+            <div style="flex:1;" onclick="nextStory()"></div>
+        </div>
+    </div>
+</div>
+
+<style>
+    .story-item {
+        display: none;
+    }
+
+    .story-item.active {
+        display: block;
+    }
+</style>
+
+<script>
+    let currentIndex = 0;
+    const totalStories = {{ stories| length }};
+    let progressInterval;
+
+    function showStory(index) {
+        document.querySelectorAll('.story-item').forEach((item, i) => {
+            item.classList.toggle('active', i === index);
+        });
+        for (let i = 0; i < totalStories; i++) {
+            const bar = document.getElementById('progress-' + i);
+            if (i < index) bar.style.width = '100%';
+            else if (i === index) { bar.style.width = '0%'; animateProgress(i); }
+            else bar.style.width = '0%';
+        }
+    }
+
+    function animateProgress(index) {
+        clearInterval(progressInterval);
+        let width = 0;
+        const bar = document.getElementById('progress-' + index);
+        progressInterval = setInterval(() => {
+            width += 2;
+            bar.style.width = width + '%';
+            if (width >= 100) { clearInterval(progressInterval); nextStory(); }
+        }, 100);
+    }
+
+    function nextStory() {
+        if (currentIndex < totalStories - 1) { currentIndex++; showStory(currentIndex); }
+        else { window.location.href = '{{ url_for("main.index") }}'; }
+    }
+
+    function prevStory() {
+        if (currentIndex > 0) { currentIndex--; showStory(currentIndex); }
+    }
+
+    showStory(0);
+
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowRight') nextStory();
+        if (e.key === 'ArrowLeft') prevStory();
+        if (e.key === 'Escape') window.location.href = '{{ url_for("main.index") }}';
+    });
+</script>
+{% endblock %}

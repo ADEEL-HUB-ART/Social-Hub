@@ -1,0 +1,173 @@
+{% extends 'base.html' %}
+
+{% block title %}Chat with {{ other_user.full_name }} — SocialHub{% endblock %}
+
+{% block content %}
+<div
+    style="max-width: 680px; margin: 0 auto; padding: 0 16px; height: calc(100vh - var(--nav-height)); display: flex; flex-direction: column;">
+    <!-- Chat Header -->
+    <div class="chat-header" style="border-radius: 8px 8px 0 0; margin-top: 8px;">
+        <a href="{{ url_for('messages.inbox') }}" style="color:var(--fb-text); margin-right:8px;">
+            <i class="fas fa-arrow-left"></i>
+        </a>
+        <div style="position:relative;">
+            <img src="{{ url_for('static', filename='uploads/' + other_user.avatar) }}" class="rounded-circle"
+                width="36" height="36" style="object-fit:cover;"
+                onerror="this.src='{{ url_for('static', filename='images/default-avatar.svg') }}'">
+        </div>
+        <div class="flex-grow-1">
+            <strong style="font-size:0.94rem;">{{ other_user.full_name }}</strong>
+            <div id="user-status" style="font-size:0.78rem; color:var(--fb-text-secondary);">@{{ other_user.username }}
+            </div>
+        </div>
+        <a href="{{ url_for('auth.user_profile', username=other_user.username) }}" class="fb-nav-icon"
+            title="View Profile" style="width:32px; height:32px; font-size:0.85rem;">
+            <i class="fas fa-user"></i>
+        </a>
+    </div>
+
+    <!-- Chat Messages -->
+    <div class="chat-messages" id="chat-box" style="flex:1; overflow-y:auto;">
+        <div id="messages-container">
+            {% if messages %}
+            {% for msg in messages %}
+            <div class="mb-2 {% if msg.sender_id == current_user.id %}text-end{% endif %}" data-msg-id="{{ msg.id }}">
+                {% if msg.image_path %}
+                <div class="mb-1">
+                    <img src="{{ url_for('static', filename='uploads/' + msg.image_path) }}" class="rounded"
+                        style="max-width:250px; max-height:250px; object-fit:cover;">
+                </div>
+                {% endif %}
+                {% if msg.content %}
+                <div
+                    class="{% if msg.sender_id == current_user.id %}chat-bubble-own{% else %}chat-bubble-other{% endif %}">
+                    {{ msg.content }}
+                </div>
+                {% endif %}
+                <div style="font-size:0.7rem; color:var(--fb-text-secondary); margin-top:2px;">
+                    {{ msg.created_at.strftime('%I:%M %p') }}
+                </div>
+            </div>
+            {% endfor %}
+            {% else %}
+            <div class="text-center mt-5" id="no-messages" style="color:var(--fb-text-secondary);">
+                <i class="fas fa-comments fa-3x mb-3"></i>
+                <p>No messages yet. Say hi! 👋</p>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- Chat Input -->
+    <div class="chat-input-bar" style="border-radius: 0 0 8px 8px; margin-bottom: 8px;">
+        <div class="mb-1" id="image-preview" style="display:none;">
+            <img id="preview-img" class="rounded" style="max-height: 60px;">
+            <button type="button" class="btn btn-sm btn-light ms-1" onclick="clearImage()">×</button>
+        </div>
+        <input type="file" id="image-input" accept="image/*" style="display:none;">
+        <button type="button" class="fb-nav-icon" style="width:32px; height:32px; font-size:0.85rem; flex-shrink:0;"
+            onclick="document.getElementById('image-input').click()">
+            <i class="fas fa-image text-primary"></i>
+        </button>
+        <input type="text" id="message-input" placeholder="Aa" style="flex:1;">
+        <button type="button" class="chat-send-btn" onclick="sendMsg()">
+            <i class="fas fa-paper-plane"></i>
+        </button>
+    </div>
+</div>
+
+<script>
+    const otherUserId = {{ other_user.id }};
+    const currentUserId = {{ current_user.id }};
+    let lastMessageId = {{ messages[-1].id if messages else 0 }};
+
+    const chatBox = document.getElementById('chat-box');
+    chatBox.scrollTop = chatBox.scrollHeight;
+
+    document.getElementById('image-input').onchange = function () {
+        const file = this.files[0];
+        if (file) {
+            const reader = new FileReader();
+            reader.onload = function (e) {
+                document.getElementById('preview-img').src = e.target.result;
+                document.getElementById('image-preview').style.display = 'block';
+            };
+            reader.readAsDataURL(file);
+        }
+    };
+
+    function clearImage() {
+        document.getElementById('image-input').value = '';
+        document.getElementById('image-preview').style.display = 'none';
+    }
+
+    function sendMsg() {
+        const input = document.getElementById('message-input');
+        const content = input.value.trim();
+        const imageFile = document.getElementById('image-input').files[0];
+        if (!content && !imageFile) return;
+
+        const formData = new FormData();
+        if (content) formData.append('content', content);
+        if (imageFile) formData.append('image', imageFile);
+        input.value = '';
+        clearImage();
+
+        fetch('/messages/send/' + otherUserId, { method: 'POST', body: formData })
+            .then(r => r.json())
+            .then(data => {
+                if (data.success) { addMessage(data.message, true); lastMessageId = data.message.id; }
+                else { alert('Error: ' + (data.error || 'Failed')); }
+            });
+    }
+
+    document.getElementById('message-input').onkeypress = function (e) { if (e.key === 'Enter') sendMsg(); };
+
+    function addMessage(msg, isOwn) {
+        const noMsg = document.getElementById('no-messages');
+        if (noMsg) noMsg.remove();
+        const container = document.getElementById('messages-container');
+        const div = document.createElement('div');
+        div.className = 'mb-2' + (isOwn ? ' text-end' : '');
+        div.setAttribute('data-msg-id', msg.id);
+
+        const date = new Date(msg.created_at);
+        const time = date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+
+        let html = '';
+        if (msg.image_path) {
+            html += '<div class="mb-1"><img src="/static/uploads/' + msg.image_path + '" class="rounded" style="max-width:250px;"></div>';
+        }
+        if (msg.content) {
+            const text = msg.content.replace(/</g, '&lt;').replace(/>/g, '&gt;');
+            html += '<div class="' + (isOwn ? 'chat-bubble-own' : 'chat-bubble-other') + '">' + text + '</div>';
+        }
+        html += '<div style="font-size:0.7rem;color:var(--fb-text-secondary);margin-top:2px;">' + time + '</div>';
+        div.innerHTML = html;
+        container.appendChild(div);
+        chatBox.scrollTop = chatBox.scrollHeight;
+    }
+
+    setInterval(function () {
+        fetch('/messages/new/' + otherUserId + '?after=' + lastMessageId)
+            .then(r => r.json())
+            .then(data => {
+                if (data.messages && data.messages.length > 0) {
+                    data.messages.forEach(msg => { addMessage(msg, msg.sender_id === currentUserId); lastMessageId = msg.id; });
+                }
+            });
+    }, 1500);
+
+    function updateUserStatus() {
+        fetch('/messages/user-status/' + otherUserId)
+            .then(r => r.json())
+            .then(data => {
+                const el = document.getElementById('user-status');
+                if (data.is_online) el.innerHTML = '<span style="color:var(--fb-success);">● Active now</span>';
+                else el.textContent = data.last_seen;
+            });
+    }
+    updateUserStatus();
+    setInterval(updateUserStatus, 5000);
+</script>
+{% endblock %}

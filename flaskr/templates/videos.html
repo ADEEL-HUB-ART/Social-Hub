@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+
+{% block title %}Watch — SocialHub{% endblock %}
+
+{% block content %}
+<div style="max-width: 680px; margin: 16px auto; padding: 0 16px;">
+    <h4 class="fw-bold mb-3"><i class="fas fa-tv text-primary me-2"></i>Watch</h4>
+
+    {% if posts %}
+    {% for post in posts %}
+    <div class="card mb-4" style="border-radius:var(--radius-md); overflow:hidden;">
+        <!-- Post Header -->
+        <div class="card-header" style="background:transparent; border-bottom:none; padding:12px 16px;">
+            <div class="d-flex justify-content-between align-items-center">
+                <div class="d-flex align-items-center gap-2">
+                    <img src="{{ url_for('static', filename='uploads/' + post.author.avatar) }}" class="rounded-circle"
+                        width="40" height="40" style="object-fit:cover;"
+                        onerror="this.src='{{ url_for('static', filename='images/default-avatar.svg') }}'">
+                    <div>
+                        <a href="{{ url_for('auth.user_profile', username=post.author.username) }}"
+                            class="fw-bold text-decoration-none" style="color:var(--fb-text)">{{ post.author.full_name
+                            }}</a>
+                        <div class="text-muted small">{{ post.created_at.strftime('%B %d at %I:%M %p') }}</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Video Player -->
+        <div style="background:#000;">
+            <video controls preload="metadata" style="width:100%; max-height:80vh; display:block;">
+                <source src="{{ url_for('static', filename='uploads/videos/' + post.featured_video) }}"
+                    type="video/mp4">
+                Your browser does not support the video tag.
+            </video>
+        </div>
+
+        <!-- Post Content -->
+        {% if post.content %}
+        <div class="card-body py-2">
+            <p class="mb-0">{{ post.content[:200] }}{% if post.content|length > 200 %}... <a
+                    href="{{ url_for('blog.post', id=post.id) }}">See more</a>{% endif %}</p>
+        </div>
+        {% endif %}
+
+        <!-- Stats -->
+        {% if post.get_like_count() > 0 or post.get_comment_count() > 0 %}
+        <div class="px-3 py-2 d-flex justify-content-between text-muted small"
+            style="border-bottom:1px solid var(--border-color);">
+            {% if post.get_like_count() > 0 %}
+            <span><i class="fas fa-thumbs-up text-primary"></i> {{ post.get_like_count() }}</span>
+            {% else %}
+            <span></span>
+            {% endif %}
+
+            {% if post.get_comment_count() > 0 %}
+            <span>{{ post.get_comment_count() }} comments</span>
+            {% endif %}
+        </div>
+        {% endif %}
+
+        <!-- Actions -->
+        <div class="px-3 py-2 d-flex justify-content-around">
+            <a href="{{ url_for('blog.post', id=post.id) }}"
+                class="btn btn-light flex-fill text-muted fw-bold {% if post.is_liked_by(current_user) %}text-primary{% endif %}"><i
+                    class="{% if post.is_liked_by(current_user) %}fas{% else %}far{% endif %} fa-thumbs-up me-2"></i>Like</a>
+            <a href="{{ url_for('blog.post', id=post.id) }}" class="btn btn-light flex-fill text-muted fw-bold ms-2"><i
+                    class="far fa-comment me-2"></i>Comment</a>
+        </div>
+    </div>
+    {% endfor %}
+    {% else %}
+    <div class="card text-center py-5">
+        <div
+            style="width:80px; height:80px; margin:0 auto 16px; background:var(--fb-hover); border-radius:50%; display:flex; align-items:center; justify-content:center;">
+            <i class="fas fa-tv fa-2x text-primary"></i>
+        </div>
+        <h5 class="fw-bold">No Videos Yet</h5>
+        <p class="text-muted">When creators upload videos, they will appear here.</p>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

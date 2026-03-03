@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+
+{% block title %}Notifications — SocialHub{% endblock %}
+
+{% block content %}
+<div style="max-width: 680px; margin: 16px auto; padding: 0 16px;">
+    <div class="card">
+        <div class="card-body pb-0">
+            <h4 class="fw-bold mb-3"><i class="fas fa-bell me-2 text-primary"></i>Notifications</h4>
+        </div>
+        <div>
+            {% if notifications %}
+            {% for n in notifications %}
+            <a href="{% if n.post_id %}{{ url_for('blog.post', id=n.post_id) }}{% else %}{{ url_for('auth.user_profile', username=n.actor.username) }}{% endif %}"
+                class="notification-item {% if not n.is_read %}unread{% endif %}"
+                style="text-decoration:none; color:var(--fb-text);">
+                <img src="{{ url_for('static', filename='uploads/' + n.actor.avatar) }}" class="notification-avatar"
+                    onerror="this.src='{{ url_for('static', filename='images/default-avatar.svg') }}'">
+                <div class="flex-grow-1">
+                    <div class="notification-text">
+                        <strong>{{ n.actor.full_name }}</strong>
+                        {% if n.type == 'like' %}
+                        liked your post.
+                        {% elif n.type == 'comment' %}
+                        commented on your post.
+                        {% elif n.type == 'follow' %}
+                        started following you.
+                        {% else %}
+                        interacted with your content.
+                        {% endif %}
+                    </div>
+                    <div class="notification-time">
+                        {{ n.created_at.strftime('%b %d at %I:%M %p') }}
+                    </div>
+                </div>
+                {% if n.type == 'like' %}
+                <i class="fas fa-thumbs-up text-primary" style="font-size:1.2rem;"></i>
+                {% elif n.type == 'comment' %}
+                <i class="fas fa-comment text-success" style="font-size:1.2rem;"></i>
+                {% elif n.type == 'follow' %}
+                <i class="fas fa-user-plus text-info" style="font-size:1.2rem;"></i>
+                {% endif %}
+            </a>
+            {% endfor %}
+            {% else %}
+            <div class="text-center py-5">
+                <i class="far fa-bell fa-4x text-muted mb-3"></i>
+                <h5>No notifications yet</h5>
+                <p class="text-muted">When someone interacts with your posts, you'll see it here.</p>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+{% endblock %}

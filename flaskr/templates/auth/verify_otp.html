@@ -1,0 +1,48 @@
+{% extends 'base.html' %}
+
+{% block title %}Verify OTP{% endblock %}
+
+{% block content %}
+<div class="container mt-5 pt-5">
+    <div class="row justify-content-center">
+        <div class="col-md-5">
+            <div class="card shadow">
+                <div class="card-body p-5">
+                    <h3 class="text-center mb-4">
+                        <i class="fas fa-shield-alt"></i> Verify OTP
+                    </h3>
+                    
+                    <p class="text-center text-muted mb-4">
+                        {% if purpose == 'registration' %}
+                        Enter the 6-digit code sent to your email to complete registration.
+                        {% else %}
+                        Enter the 6-digit code sent to your email to reset your password.
+                        {% endif %}
+                    </p>
+                    
+                    <form method="POST">
+                        <div class="mb-3">
+                            <label class="form-label">OTP Code</label>
+                            <input type="text" name="otp" class="form-control form-control-lg text-center" 
+                                   maxlength="6" pattern="[0-9]{6}" required autofocus
+                                   placeholder="000000" style="letter-spacing: 10px; font-size: 24px;">
+                            <div class="form-text">Code expires in 10 minutes</div>
+                        </div>
+                        
+                        <button type="submit" class="btn btn-primary w-100 btn-lg">
+                            <i class="fas fa-check"></i> Verify
+                        </button>
+                    </form>
+                    
+                    <div class="text-center mt-3">
+                        <a href="{{ url_for('auth.register') if purpose == 'registration' else url_for('auth.forgot_password') }}" 
+                           class="text-decoration-none">
+                            <i class="fas fa-arrow-left"></i> Back
+                        </a>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

@@ -1,0 +1,51 @@
+{% extends 'base.html' %}
+
+{% block title %}Manage Tags{% endblock %}
+
+{% block content %}
+<div class="container-fluid mt-5 pt-5">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <h2><i class="fas fa-tags"></i> Manage Tags</h2>
+        <a href="{{ url_for('admin.dashboard') }}" class="btn btn-secondary">
+            <i class="fas fa-arrow-left"></i> Back to Dashboard
+        </a>
+    </div>
+
+    <!-- Create Tag Form -->
+    <div class="card mb-4">
+        <div class="card-header bg-primary text-white">
+            <h5 class="mb-0">Create New Tag</h5>
+        </div>
+        <div class="card-body">
+            <form method="POST" action="{{ url_for('admin.create_tag') }}" class="d-flex gap-2">
+                <input type="text" class="form-control" name="name" placeholder="Tag name" required>
+                <button type="submit" class="btn btn-primary">Create Tag</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- Tags Cloud -->
+    <div class="card">
+        <div class="card-body">
+            <div class="d-flex flex-wrap gap-2">
+                {% for tag in tags %}
+                <div class="d-inline-flex align-items-center gap-2">
+                    <a href="{{ url_for('search.tag', tag_slug=tag.slug) }}" class="btn btn-sm btn-outline-info">
+                        {{ tag.name }}
+                        <span class="badge bg-info">{{ tag.posts.count() }}</span>
+                    </a>
+                    <form method="POST" action="{{ url_for('admin.delete_tag', tag_id=tag.id) }}"
+                          style="display: inline;"
+                          onsubmit="return confirm('Delete this tag?');">
+                        <button type="submit" class="btn btn-sm btn-outline-danger">
+                            <i class="fas fa-trash"></i>
+                        </button>
+                    </form>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+

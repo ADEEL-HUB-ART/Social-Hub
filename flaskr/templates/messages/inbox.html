@@ -1,0 +1,53 @@
+{% extends 'base.html' %}
+
+{% block title %}Messages — SocialHub{% endblock %}
+
+{% block content %}
+<div style="max-width: 680px; margin: 16px auto; padding: 0 16px;">
+    <div class="card">
+        <div class="card-body pb-2">
+            <h4 class="fw-bold mb-0"><i class="fas fa-comment-dots me-2 text-primary"></i>Messages</h4>
+        </div>
+        <div>
+            {% if conversations %}
+            {% for conv in conversations %}
+            <a href="{{ url_for('messages.chat', user_id=conv.user.id) }}"
+                class="inbox-item {% if conv.unread > 0 %}unread{% endif %}">
+                <div style="position:relative;">
+                    <img src="{{ url_for('static', filename='uploads/' + conv.user.avatar) }}" class="inbox-avatar"
+                        onerror="this.src='{{ url_for('static', filename='images/default-avatar.svg') }}'">
+                    {% if conv.user.is_online %}<span class="online-dot"></span>{% endif %}
+                </div>
+                <div class="flex-grow-1 min-width-0" style="min-width:0;">
+                    <div class="fw-bold" style="font-size:0.94rem;">{{ conv.user.full_name }}</div>
+                    <div class="inbox-preview">
+                        {% if conv.last_message %}
+                        {% if conv.last_message.sender_id == current_user.id %}You: {% endif %}
+                        {{ conv.last_message.content[:50] if conv.last_message.content else '📷 Photo' }}
+                        {% endif %}
+                    </div>
+                </div>
+                <div class="text-end">
+                    <div class="inbox-time">
+                        {{ conv.last_message.created_at.strftime('%I:%M %p') if conv.last_message else '' }}
+                    </div>
+                    {% if conv.unread > 0 %}
+                    <span class="badge bg-primary rounded-pill mt-1">{{ conv.unread }}</span>
+                    {% endif %}
+                </div>
+            </a>
+            {% endfor %}
+            {% else %}
+            <div class="text-center py-5">
+                <i class="far fa-comment-dots fa-4x text-muted mb-3"></i>
+                <h5>No messages yet</h5>
+                <p class="text-muted">Start a conversation with someone!</p>
+                <a href="{{ url_for('main.friends') }}" class="btn btn-primary">
+                    <i class="fas fa-user-friends me-2"></i>Find Friends
+                </a>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+{% endblock %}

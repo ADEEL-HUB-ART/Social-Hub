@@ -1,0 +1,593 @@
+{% extends "base.html" %}
+
+{% block title %}{{ post.title }} — SocialHub{% endblock %}
+
+{% block content %}
+<div style="max-width: 680px; margin: 16px auto; padding: 0 16px;">
+    <div class="card post-card">
+        <!-- Post Header -->
+        <div class="card-header" style="background:transparent; border:none; padding:12px 16px 0;">
+            <div class="d-flex align-items-center gap-3">
+                <img src="{{ url_for('static', filename='uploads/' + post.author.avatar) }}" class="post-author-avatar"
+                    onerror="this.src='{{ url_for('static', filename='images/default-avatar.svg') }}'">
+                <div class="flex-grow-1">
+                    <a href="{{ url_for('auth.user_profile', username=post.author.username) }}"
+                        class="post-author-name">{{ post.author.full_name }}</a>
+                    <div class="post-time">
+                        {{ post.created_at.strftime('%B %d, %Y at %I:%M %p') }} ·
+                        <i class="fas fa-eye" style="font-size:0.7rem;"></i> {{ post.views }} ·
+                        <i class="fas fa-clock" style="font-size:0.7rem;"></i> {{ post.reading_time }} min read
+                    </div>
+                </div>
+                {% if current_user.is_authenticated and current_user != post.author %}
+                <form method="POST" action="{{ url_for('auth.follow_user', user_id=post.author.id) }}"
+                    style="display:inline;">
+                    {% if current_user.is_following(post.author) %}
+                    <button type="submit" class="btn btn-light btn-sm"><i class="fas fa-user-check"></i></button>
+                    {% else %}
+                    <button type="submit" class="btn btn-primary btn-sm"><i class="fas fa-user-plus"></i>
+                        Follow</button>
+                    {% endif %}
+                </form>
+                {% endif %}
+            </div>
+        </div>
+
+        <!-- Post Content -->
+        <div class="card-body" style="padding:12px 16px;">
+            <h4 class="fw-bold mb-2">{{ post.title }}</h4>
+
+            {% if post.category %}
+            <a href="{{ url_for('blog.category', category_id=post.category.id) }}"
+                class="badge bg-primary text-decoration-none me-1 mb-2">
+                {{ post.category.name }}
+            </a>
+            {% endif %}
+
+            {% if post.tags %}
+            <div class="mb-2">
+                {% for tag in post.tags %}
+                <a href="{{ url_for('search.tag', tag_slug=tag.slug) }}"
+                    class="badge bg-light text-primary text-decoration-none me-1">
+                    #{{ tag.name }}
+                </a>
+                {% endfor %}
+            </div>
+            {% endif %}
+        </div>
+
+        {% if post.featured_video %}
+        <div class="post-video-wrapper">
+            <video class="post-video" controls preload="metadata">
+                <source src="{{ url_for('static', filename='uploads/videos/' + post.featured_video) }}"
+                    type="video/mp4">
+                Your browser does not support the video tag.
+            </video>
+        </div>
+        {% elif post.featured_image %}
+        <img src="{{ url_for('static', filename='uploads/' + post.featured_image) }}" class="post-image"
+            alt="{{ post.title }}">
+        {% endif %}
+
+        <div class="card-body" style="padding:12px 16px;">
+            <div style="line-height:1.8; font-size:1.05rem;">
+                {{ post.content|e }}
+            </div>
+        </div>
+
+        <!-- Post Stats -->
+        {% if post.get_like_count() > 0 or post.get_comment_count() > 0 %}
+        <div class="post-stats">
+            {% if post.get_like_count() > 0 %}
+            <span class="like-count">
+                <i class="fas fa-thumbs-up"></i>
+                <span id="like-count">{{ post.get_like_count() }}</span>
+            </span>
+            {% else %}
+            <span id="like-count"></span>
+            {% endif %}
+            {% if post.get_comment_count() > 0 %}
+            <span>{{ post.get_comment_count() }} comments</span>
+            {% endif %}
+        </div>
+        {% endif %}
+
+        <!-- Post Actions -->
+        <div class="post-actions-bar">
+            {% if current_user.is_authenticated %}
+            <button class="post-action-btn {% if post.is_liked_by(current_user) %}liked{% endif %}" id="like-btn"
+                onclick="likePost({{ post.id }})">
+                <i class="{% if post.is_liked_by(current_user) %}fas{% else %}far{% endif %} fa-thumbs-up"></i> Like
+            </button>
+            <button class="post-action-btn" onclick="document.getElementById('comment-focus').focus()">
+                <i class="far fa-comment"></i> Comment
+            </button>
+            <button class="post-action-btn" onclick="sharePost({{ post.id }})">
+                <i class="fas fa-share"></i> Share
+            </button>
+            {% endif %}
+        </div>
+
+        <!-- Edit/Delete for author -->
+        {% if current_user.is_authenticated and (current_user.is_admin or current_user == post.author) %}
+        <div style="padding:8px 16px; border-top:1px solid var(--fb-divider); display:flex; gap:8px;">
+            <a href="{{ url_for('blog.edit', id=post.id) }}" class="btn btn-light btn-sm flex-fill">
+                <i class="fas fa-edit me-1"></i>Edit
+            </a>
+            <a href="{{ url_for('blog.delete', id=post.id) }}" class="btn btn-light btn-sm flex-fill text-danger"
+                onclick="return confirm('Delete this post?')">
+                <i class="fas fa-trash me-1"></i>Delete
+            </a>
+        </div>
+        {% endif %}
+    </div>
+
+    <!-- Comments -->
+    <div class="card mt-3">
+        <div class="card-body">
+            <h6 class="fw-bold mb-3">Comments</h6>
+
+            {% if current_user.is_authenticated %}
+            <div class="d-flex gap-2 mb-3">
+                <img src="{{ url_for('static', filename='uploads/' + current_user.avatar) }}" class="comment-avatar"
+                    onerror="this.src='{{ url_for('static', filename='images/default-avatar.svg') }}'">
+                <form class="flex-grow-1" onsubmit="submitComment(event, {{ post.id }})">
+                    <input type="text" name="content" id="comment-focus" class="comment-input w-100"
+                        placeholder="Write a comment..." required>
+                </form>
+            </div>
+            {% endif %}
+
+            {% for comment in comments %}
+            <div class="d-flex gap-2 mb-3" id="comment-{{ comment.id }}">
+                <img src="{{ url_for('static', filename='uploads/' + comment.author.avatar) }}" class="comment-avatar"
+                    onerror="this.src='{{ url_for('static', filename='images/default-avatar.svg') }}'">
+                <div class="flex-grow-1">
+                    <!-- Comment display bubble -->
+                    <div class="comment-bubble" id="comment-bubble-{{ comment.id }}">
+                        <strong>
+                            <a href="{{ url_for('auth.user_profile', username=comment.author.username) }}"
+                                class="text-decoration-none" style="color:var(--fb-text);">
+                                {{ comment.author.full_name }}
+                            </a>
+                        </strong>
+                        <p class="mb-0" id="comment-text-{{ comment.id }}">{{ comment.content }}</p>
+                    </div>
+
+                    <!-- Inline Edit Form (hidden by default) -->
+                    {% if current_user.is_authenticated and (current_user == comment.author or current_user.is_admin) %}
+                    <div class="d-none" id="edit-form-{{ comment.id }}">
+                        <div class="comment-bubble" style="padding:8px;">
+                            <textarea class="form-control form-control-sm mb-2" id="edit-input-{{ comment.id }}"
+                                rows="2" style="font-size:0.9rem; border-radius:8px;">{{ comment.content }}</textarea>
+                            <div class="d-flex gap-2">
+                                <button class="btn btn-primary btn-sm" onclick="submitEdit({{ comment.id }})">
+                                    <i class="fas fa-check me-1"></i>Save
+                                </button>
+                                <button class="btn btn-light btn-sm"
+                                    onclick="cancelEdit({{ comment.id }})">Cancel</button>
+                            </div>
+                        </div>
+                    </div>
+                    {% endif %}
+
+                    <!-- Comment Actions -->
+                    <div class="comment-actions mt-1 ms-2">
+                        <span class="text-muted small">{{ comment.created_at.strftime('%b %d at %I:%M %p') }}</span>
+                        {% if current_user.is_authenticated %}
+                        <span class="mx-1 text-muted">·</span>
+                        <a href="javascript:void(0)" onclick="likeComment({{ comment.id }})"
+                            class="text-decoration-none fw-bold {% if comment.is_liked_by(current_user) %}text-primary{% else %}text-muted{% endif %}"
+                            id="like-comment-btn-{{ comment.id }}" style="font-size:0.8rem;">Like</a>
+                        {% if comment.get_like_count() > 0 %}
+                        <span class="text-muted small ms-1" id="like-comment-count-{{ comment.id }}"><i
+                                class="fas fa-thumbs-up text-primary" style="font-size:0.7rem;"></i> {{
+                            comment.get_like_count() }}</span>
+                        {% else %}
+                        <span class="text-muted small ms-1 d-none" id="like-comment-count-{{ comment.id }}"></span>
+                        {% endif %}
+
+                        <span class="mx-1 text-muted">·</span>
+                        <a href="javascript:void(0)" onclick="toggleReplyForm({{ comment.id }})"
+                            class="text-decoration-none fw-bold text-muted" style="font-size:0.8rem;">Reply</a>
+
+                        {% if current_user == comment.author or current_user.is_admin %}
+                        <span class="mx-1 text-muted">·</span>
+                        <a href="javascript:void(0)" onclick="toggleEditForm({{ comment.id }})"
+                            class="text-decoration-none fw-bold text-muted" style="font-size:0.8rem;">Edit</a>
+                        {% endif %}
+
+                        {% if current_user == comment.author or current_user == post.author or current_user.is_admin %}
+                        <span class="mx-1 text-muted">·</span>
+                        <a href="javascript:void(0)" onclick="deleteComment({{ comment.id }})"
+                            class="text-decoration-none fw-bold text-danger" style="font-size:0.8rem;">Delete</a>
+                        {% endif %}
+                        {% endif %}
+                    </div>
+
+                    <!-- Reply Form (Hidden by default) -->
+                    {% if current_user.is_authenticated %}
+                    <div class="reply-form mt-2 ms-4 d-none" id="reply-form-{{ comment.id }}">
+                        <div class="d-flex gap-2">
+                            <img src="{{ url_for('static', filename='uploads/' + current_user.avatar) }}"
+                                class="comment-avatar" style="width:28px; height:28px;"
+                                onerror="this.src='{{ url_for('static', filename='images/default-avatar.svg') }}'">
+                            <form class="flex-grow-1" onsubmit="submitReply(event, {{ comment.id }})">
+                                <input type="text" class="comment-input w-100"
+                                    style="padding:4px 12px; font-size:0.85rem;" placeholder="Write a reply..."
+                                    id="reply-input-{{ comment.id }}" required>
+                            </form>
+                        </div>
+                    </div>
+                    {% endif %}
+
+                    <!-- Replies -->
+                    {% if comment.replies %}
+                    <a href="javascript:void(0)"
+                        onclick="document.getElementById('replies-{{ comment.id }}').classList.toggle('d-none')"
+                        class="text-muted small ms-2 mt-1 d-block" style="font-size:0.8rem;">
+                        <i class="fas fa-reply me-1"></i>{{ comment.replies|length }} {{ 'reply' if
+                        comment.replies|length == 1 else 'replies' }}
+                    </a>
+                    {% endif %}
+                    <div class="ms-4 mt-2" id="replies-{{ comment.id }}">
+                        {% if comment.replies %}
+                        {% for reply in comment.replies %}
+                        <div class="d-flex gap-2 mb-2" id="comment-{{ reply.id }}">
+                            <img src="{{ url_for('static', filename='uploads/' + reply.author.avatar) }}"
+                                class="comment-avatar" style="width:28px; height:28px;"
+                                onerror="this.src='{{ url_for('static', filename='images/default-avatar.svg') }}'">
+                            <div class="flex-grow-1">
+                                <!-- Reply display bubble -->
+                                <div class="comment-bubble" style="font-size:0.85rem;"
+                                    id="comment-bubble-{{ reply.id }}">
+                                    <strong>
+                                        <a href="{{ url_for('auth.user_profile', username=reply.author.username) }}"
+                                            class="text-decoration-none" style="color:var(--fb-text);">
+                                            {{ reply.author.full_name }}
+                                        </a>
+                                    </strong>
+                                    <p class="mb-0" id="comment-text-{{ reply.id }}">{{ reply.content }}</p>
+                                </div>
+
+                                <!-- Inline Edit Form for reply (hidden by default) -->
+                                {% if current_user.is_authenticated and (current_user == reply.author or
+                                current_user.is_admin) %}
+                                <div class="d-none" id="edit-form-{{ reply.id }}">
+                                    <div class="comment-bubble" style="padding:8px; font-size:0.85rem;">
+                                        <textarea class="form-control form-control-sm mb-2"
+                                            id="edit-input-{{ reply.id }}" rows="2"
+                                            style="font-size:0.85rem; border-radius:8px;">{{ reply.content }}</textarea>
+                                        <div class="d-flex gap-2">
+                                            <button class="btn btn-primary btn-sm" style="font-size:0.75rem;"
+                                                onclick="submitEdit({{ reply.id }})">
+                                                <i class="fas fa-check me-1"></i>Save
+                                            </button>
+                                            <button class="btn btn-light btn-sm" style="font-size:0.75rem;"
+                                                onclick="cancelEdit({{ reply.id }})">Cancel</button>
+                                        </div>
+                                    </div>
+                                </div>
+                                {% endif %}
+
+                                <div class="comment-actions mt-1 ms-2">
+                                    <small class="text-muted" style="font-size:0.75rem;">
+                                        {{ reply.created_at.strftime('%b %d at %I:%M %p') }}
+                                    </small>
+                                    {% if current_user.is_authenticated %}
+                                    <span class="mx-1 text-muted">·</span>
+                                    <a href="javascript:void(0)" onclick="likeComment({{ reply.id }})"
+                                        class="text-decoration-none fw-bold {% if reply.is_liked_by(current_user) %}text-primary{% else %}text-muted{% endif %}"
+                                        id="like-comment-btn-{{ reply.id }}" style="font-size:0.75rem;">Like</a>
+                                    {% if reply.get_like_count() > 0 %}
+                                    <span class="text-muted" style="font-size:0.75rem;"
+                                        id="like-comment-count-{{ reply.id }}"><i class="fas fa-thumbs-up text-primary"
+                                            style="font-size:0.6rem;"></i> {{ reply.get_like_count() }}</span>
+                                    {% else %}
+                                    <span class="text-muted d-none" style="font-size:0.75rem;"
+                                        id="like-comment-count-{{ reply.id }}"></span>
+                                    {% endif %}
+
+                                    <span class="mx-1 text-muted">·</span>
+                                    <a href="javascript:void(0)" onclick="toggleReplyForm({{ comment.id }})"
+                                        class="text-decoration-none fw-bold text-muted"
+                                        style="font-size:0.75rem;">Reply</a>
+
+                                    {% if current_user == reply.author or current_user.is_admin %}
+                                    <span class="mx-1 text-muted">·</span>
+                                    <a href="javascript:void(0)" onclick="toggleEditForm({{ reply.id }})"
+                                        class="text-decoration-none fw-bold text-muted"
+                                        style="font-size:0.75rem;">Edit</a>
+                                    {% endif %}
+
+                                    {% if current_user == reply.author or current_user == post.author or
+                                    current_user.is_admin %}
+                                    <span class="mx-1 text-muted">·</span>
+                                    <a href="javascript:void(0)" onclick="deleteComment({{ reply.id }})"
+                                        class="text-decoration-none fw-bold text-danger"
+                                        style="font-size:0.75rem;">Delete</a>
+                                    {% endif %}
+                                    {% endif %}
+                                </div>
+                            </div>
+                        </div>
+                        {% endfor %}
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+            {% else %}
+            <p class="text-muted text-center">No comments yet. Be the first!</p>
+            {% endfor %}
+        </div>
+    </div>
+
+    <!-- Share Card -->
+    <div class="card mt-3" style="padding:16px;">
+        <h6 class="fw-bold mb-2"><i class="fas fa-share-alt me-2"></i>Share this post</h6>
+        <div class="d-flex gap-2">
+            <a href="#" class="btn btn-light btn-sm flex-fill"><i class="fab fa-facebook text-primary"></i></a>
+            <a href="#" class="btn btn-light btn-sm flex-fill"><i class="fab fa-twitter text-info"></i></a>
+            <a href="#" class="btn btn-light btn-sm flex-fill"><i class="fab fa-linkedin text-primary"></i></a>
+            <a href="#" class="btn btn-light btn-sm flex-fill"><i class="fab fa-whatsapp text-success"></i></a>
+        </div>
+    </div>
+</div>
+
+<script>
+    // Get CSRF token
+    const csrfToken = document.querySelector('meta[name="csrf-token"]')?.content || '{{ csrf_token() }}';
+
+    // ─── Submit Comment (Live) ───
+    function submitComment(e, postId) {
+        e.preventDefault();
+        const input = document.getElementById('comment-focus');
+        const content = input.value.trim();
+        if (!content) return;
+
+        const formData = new FormData();
+        formData.append('content', content);
+        formData.append('csrf_token', csrfToken);
+
+        fetch(`/blog/post/${postId}/comment`, { method: 'POST', body: formData })
+            .then(r => r.json())
+            .then(data => {
+                if (data.success) {
+                    input.value = '';
+                    const commentsList = document.querySelector('.card-body');
+                    const noComments = commentsList.querySelector('.text-muted.text-center');
+                    if (noComments) noComments.remove();
+
+                    const commentHtml = `
+                    <div class="d-flex gap-2 mb-3" id="comment-${data.comment.id}">
+                        <img src="/static/uploads/${data.comment.author_avatar}"
+                            class="comment-avatar"
+                            onerror="this.src='/static/images/default-avatar.svg'">
+                        <div class="flex-grow-1">
+                            <div class="comment-bubble">
+                                <strong>${data.comment.author}</strong>
+                                <p class="mb-0">${data.comment.content}</p>
+                            </div>
+                            <div class="comment-actions mt-1 ms-2">
+                                <span class="text-muted small">Just now</span>
+                            </div>
+                        </div>
+                    </div>`;
+                    // Insert after the comment input form
+                    const commentForm = commentsList.querySelector('.d-flex.gap-2.mb-3');
+                    if (commentForm) {
+                        commentForm.insertAdjacentHTML('afterend', commentHtml);
+                    }
+                }
+            })
+            .catch(err => console.error('Comment error:', err));
+    }
+
+    // ─── Like Comment ───
+    function likeComment(commentId) {
+        const formData = new FormData();
+        formData.append('csrf_token', csrfToken);
+
+        fetch(`/blog/comment/${commentId}/like`, { method: 'POST', body: formData })
+            .then(r => r.json())
+            .then(data => {
+                if (data.success) {
+                    const btn = document.getElementById(`like-comment-btn-${commentId}`);
+                    const countSpan = document.getElementById(`like-comment-count-${commentId}`);
+                    if (data.liked) {
+                        btn.classList.add('text-primary');
+                        btn.classList.remove('text-muted');
+                    } else {
+                        btn.classList.remove('text-primary');
+                        btn.classList.add('text-muted');
+                    }
+                    if (data.like_count > 0) {
+                        countSpan.innerHTML = `<i class="fas fa-thumbs-up text-primary" style="font-size:0.6rem;"></i> ${data.like_count}`;
+                        countSpan.classList.remove('d-none');
+                    } else {
+                        countSpan.classList.add('d-none');
+                    }
+                }
+            })
+            .catch(err => console.error('Like error:', err));
+    }
+
+    // ─── Reply ───
+    function toggleReplyForm(commentId) {
+        const form = document.getElementById(`reply-form-${commentId}`);
+        if (form.classList.contains('d-none')) {
+            form.classList.remove('d-none');
+            document.getElementById(`reply-input-${commentId}`).focus();
+        } else {
+            form.classList.add('d-none');
+        }
+    }
+
+    function submitReply(e, commentId) {
+        e.preventDefault();
+        const input = document.getElementById(`reply-input-${commentId}`);
+        const content = input.value.trim();
+        if (!content) return;
+
+        const formData = new FormData();
+        formData.append('content', content);
+        formData.append('csrf_token', csrfToken);
+
+        fetch(`/blog/comment/${commentId}/reply`, { method: 'POST', body: formData })
+            .then(r => r.json())
+            .then(data => {
+                if (data.success) {
+                    input.value = '';
+                    const repliesDiv = document.getElementById(`replies-${commentId}`);
+                    repliesDiv.classList.remove('d-none');
+                    const replyHtml = `
+                    <div class="d-flex gap-2 mb-2" id="comment-${data.reply.id}">
+                        <img src="/static/uploads/${data.reply.author_avatar}"
+                            class="comment-avatar" style="width:28px; height:28px;"
+                            onerror="this.src='/static/images/default-avatar.svg'">
+                        <div class="flex-grow-1">
+                            <div class="comment-bubble" style="font-size:0.85rem;">
+                                <strong>${data.reply.author}</strong>
+                                <p class="mb-0">${data.reply.content}</p>
+                            </div>
+                            <div class="comment-actions mt-1 ms-2">
+                                <small class="text-muted" style="font-size:0.75rem;">Just now</small>
+                            </div>
+                        </div>
+                    </div>`;
+                    repliesDiv.insertAdjacentHTML('beforeend', replyHtml);
+                    document.getElementById(`reply-form-${commentId}`).classList.add('d-none');
+                } else {
+                    alert(data.error || 'Error posting reply');
+                }
+            })
+            .catch(err => {
+                console.error('Reply error:', err);
+                alert('Error posting reply');
+            });
+    }
+
+    // ─── Edit ───
+    function toggleEditForm(commentId) {
+        const bubble = document.getElementById(`comment-bubble-${commentId}`);
+        const editForm = document.getElementById(`edit-form-${commentId}`);
+        if (!editForm) return;
+
+        if (editForm.classList.contains('d-none')) {
+            bubble.classList.add('d-none');
+            editForm.classList.remove('d-none');
+            document.getElementById(`edit-input-${commentId}`).focus();
+        } else {
+            cancelEdit(commentId);
+        }
+    }
+
+    function cancelEdit(commentId) {
+        const bubble = document.getElementById(`comment-bubble-${commentId}`);
+        const editForm = document.getElementById(`edit-form-${commentId}`);
+        bubble.classList.remove('d-none');
+        editForm.classList.add('d-none');
+        // Reset textarea to current text
+        const currentText = document.getElementById(`comment-text-${commentId}`).textContent;
+        document.getElementById(`edit-input-${commentId}`).value = currentText;
+    }
+
+    function submitEdit(commentId) {
+        const input = document.getElementById(`edit-input-${commentId}`);
+        const content = input.value.trim();
+        if (!content) { alert('Comment cannot be empty'); return; }
+
+        const formData = new FormData();
+        formData.append('content', content);
+        formData.append('csrf_token', csrfToken);
+
+        fetch(`/blog/comment/${commentId}/edit`, { method: 'POST', body: formData })
+            .then(r => r.json())
+            .then(data => {
+                if (data.success) {
+                    document.getElementById(`comment-text-${commentId}`).textContent = data.content;
+                    cancelEdit(commentId);
+                } else {
+                    alert(data.error || 'Error editing comment');
+                }
+            })
+            .catch(err => {
+                console.error('Edit error:', err);
+                alert('Error editing comment');
+            });
+    }
+
+    // ─── Delete ───
+    function deleteComment(commentId) {
+        if (!confirm('Are you sure you want to delete this comment?')) return;
+
+        const formData = new FormData();
+        formData.append('csrf_token', csrfToken);
+
+        fetch(`/blog/comment/${commentId}/delete`, { method: 'POST', body: formData })
+            .then(r => r.json())
+            .then(data => {
+                if (data.success) {
+                    const el = document.getElementById(`comment-${commentId}`);
+                    if (el) el.remove();
+                } else {
+                    alert(data.error || 'Error deleting comment');
+                }
+            })
+            .catch(err => {
+                console.error('Delete error:', err);
+                alert('Error deleting comment');
+            });
+    }
+
+    // ─── Like Post ───
+    function likePost(postId) {
+        const formData = new FormData();
+        formData.append('csrf_token', csrfToken);
+
+        fetch(`/blog/post/${postId}/like`, { method: 'POST', body: formData })
+            .then(r => r.json())
+            .then(data => {
+                const btn = document.getElementById('like-btn');
+                const count = document.getElementById('like-count');
+                const icon = btn.querySelector('i');
+                if (data.liked) { icon.className = 'fas fa-thumbs-up'; btn.classList.add('liked'); }
+                else { icon.className = 'far fa-thumbs-up'; btn.classList.remove('liked'); }
+                count.textContent = data.like_count;
+            })
+            .catch(err => console.error('Like post error:', err));
+    }
+
+    // ─── Share Post ───
+    function sharePost(postId) {
+        fetch('/messages/user-list')
+            .then(r => r.json())
+            .then(data => {
+                if (data.users.length === 0) { alert('Follow someone to share posts!'); return; }
+                let html = '<select id="share-user" class="form-control mb-2"><option value="">Select user...</option>';
+                data.users.forEach(u => { html += `<option value="${u.id}">${u.full_name} (@${u.username})</option>`; });
+                html += '</select>';
+                const modal = document.createElement('div');
+                modal.innerHTML = `
+            <div class="modal fade show" style="display:block; background:rgba(0,0,0,0.5);">
+                <div class="modal-dialog"><div class="modal-content" style="border-radius:12px;">
+                    <div class="modal-header"><h5 class="fw-bold">Share Post</h5>
+                        <button type="button" class="btn-close" onclick="this.closest('.modal').parentElement.remove()"></button></div>
+                    <div class="modal-body">${html}</div>
+                    <div class="modal-footer">
+                        <button class="btn btn-light" onclick="this.closest('.modal').parentElement.remove()">Cancel</button>
+                        <button class="btn btn-primary" onclick="sendShare(${postId})">Share</button></div>
+                </div></div></div>`;
+                document.body.appendChild(modal);
+            });
+    }
+
+    function sendShare(postId) {
+        const userId = document.getElementById('share-user').value;
+        if (!userId) { alert('Please select a user'); return; }
+        fetch(`/messages/share-post/${postId}/${userId}`, { method: 'POST' })
+            .then(r => r.json())
+            .then(data => { if (data.success) { alert('Shared!'); document.querySelector('.modal').parentElement.remove(); } });
+    }
+</script>
+{% endblock %}
