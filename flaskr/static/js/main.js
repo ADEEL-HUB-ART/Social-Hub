@@ -299,3 +299,52 @@ function blockUser(userId) {
             }
         });
 }
+
+// Share / Repost a post
+function sharePost(postId) {
+    const formData = new FormData();
+    const csrfToken = document.querySelector('meta[name="csrf-token"]')?.content;
+    if (csrfToken) formData.append('csrf_token', csrfToken);
+
+    fetch('/blog/share/' + postId, {
+        method: 'POST',
+        body: formData
+    })
+        .then(r => r.json())
+        .then(data => {
+            if (data.success) {
+                const text = document.getElementById('share-text-' + postId);
+                if (text) {
+                    text.textContent = data.shared ? 'Shared' : 'Share';
+                }
+                const btn = document.getElementById('share-btn-' + postId);
+                if (btn) {
+                    if (data.shared) {
+                        btn.classList.add('text-primary');
+                    } else {
+                        btn.classList.remove('text-primary');
+                    }
+                }
+            }
+        })
+        .catch(err => console.error('Share error:', err));
+}
+
+// Like a post (simple like toggle)
+function likePost(postId) {
+    const formData = new FormData();
+    const csrfToken = document.querySelector('meta[name="csrf-token"]')?.content;
+    if (csrfToken) formData.append('csrf_token', csrfToken);
+
+    fetch('/blog/like/' + postId, {
+        method: 'POST',
+        body: formData
+    })
+        .then(r => r.json())
+        .then(data => {
+            if (data.success) {
+                window.location.reload();
+            }
+        })
+        .catch(err => console.error('Like error:', err));
+}

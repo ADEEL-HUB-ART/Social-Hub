@@ -23,6 +23,15 @@ class Config:
     RATELIMIT_STORAGE_URI = 'memory://'
     RATELIMIT_DEFAULT = '200 per minute'
 
+    # OAuth Social Login
+    GOOGLE_OAUTH_CLIENT_ID = os.environ.get('GOOGLE_OAUTH_CLIENT_ID', '')
+    GOOGLE_OAUTH_CLIENT_SECRET = os.environ.get('GOOGLE_OAUTH_CLIENT_SECRET', '')
+    GITHUB_OAUTH_CLIENT_ID = os.environ.get('GITHUB_OAUTH_CLIENT_ID', '')
+    GITHUB_OAUTH_CLIENT_SECRET = os.environ.get('GITHUB_OAUTH_CLIENT_SECRET', '')
+
+    # Flask-Dance requires this for local dev (HTTP instead of HTTPS)
+    OAUTHLIB_INSECURE_TRANSPORT = os.environ.get('OAUTHLIB_INSECURE_TRANSPORT', '1')
+
 
 class ProductionConfig(Config):
     SECRET_KEY = os.environ.get('SECRET_KEY')
@@ -32,7 +41,6 @@ class ProductionConfig(Config):
 
     @staticmethod
     def init_app(app):
-        # Enforce required env vars in production
         required = ['SECRET_KEY', 'DATABASE_URL']
         missing = [v for v in required if not os.environ.get(v)]
         if missing:

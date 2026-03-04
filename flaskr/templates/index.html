@@ -25,11 +25,6 @@
         <a class="sidebar-link" href="{{ url_for('main.videos') }}">
             <i class="fas fa-tv text-primary"></i> Watch
         </a>
-        {% if current_user.is_editor %}
-        <a class="sidebar-link" href="{{ url_for('blog.create') }}">
-            <i class="fas fa-pen text-primary"></i> Write Post
-        </a>
-        {% endif %}
 
     </aside>
 
@@ -132,11 +127,9 @@
             <i class="far fa-newspaper fa-4x text-muted mb-3"></i>
             <h4>No posts yet</h4>
             <p class="text-muted">Be the first to share something!</p>
-            {% if current_user.is_editor %}
             <a href="{{ url_for('blog.create') }}" class="btn btn-primary mx-auto" style="width:fit-content;">
                 <i class="fas fa-pen me-2"></i>Create Post
             </a>
-            {% endif %}
         </div>
         {% endif %}
     </section>
@@ -255,7 +248,7 @@
         formData.append('content', content);
         formData.append('csrf_token', _csrf);
 
-        fetch('/blog/post/' + postId + '/comment', {
+        fetch('/blog/comment/' + postId + '/add', {
             method: 'POST',
             body: formData
         })

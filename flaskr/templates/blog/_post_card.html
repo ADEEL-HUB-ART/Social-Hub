@@ -75,7 +75,7 @@
 
     <!-- Post Content -->
     <div class="card-body">
-        <p class="post-text">{{ post.content[:300] }}{% if post.content|length > 300 %}... <a
+        <p class="post-text">{{ post.content[:300]|render_mentions }}{% if post.content|length > 300 %}... <a
                 href="{{ url_for('blog.post', id=post.id) }}">See more</a>{% endif %}</p>
     </div>
 
@@ -91,6 +91,31 @@
         <img src="{{ url_for('static', filename='uploads/' + post.featured_image) }}" class="post-image"
             alt="{{ post.title }}">
     </a>
+    {% endif %}
+
+    {% if post.images and post.images|length > 0 %}
+    <!-- Image Gallery Carousel -->
+    <div id="gallery-{{ post.id }}" class="carousel slide" data-bs-ride="false">
+        <div class="carousel-inner">
+            {% for img in post.images %}
+            <div class="carousel-item {% if loop.first %}active{% endif %}">
+                <img src="{{ url_for('static', filename='uploads/' + img.image_path) }}" class="d-block w-100"
+                    style="max-height:400px;object-fit:cover;" alt="Gallery image">
+            </div>
+            {% endfor %}
+        </div>
+        {% if post.images|length > 1 %}
+        <button class="carousel-control-prev" type="button" data-bs-target="#gallery-{{ post.id }}"
+            data-bs-slide="prev">
+            <span class="carousel-control-prev-icon"></span>
+        </button>
+        <button class="carousel-control-next" type="button" data-bs-target="#gallery-{{ post.id }}"
+            data-bs-slide="next">
+            <span class="carousel-control-next-icon"></span>
+        </button>
+        {% endif %}
+        <div class="text-center text-muted small py-1">{{ post.images|length }} photos</div>
+    </div>
     {% endif %}
 
     <!-- Post Stats (Reactions + Comments count) -->
@@ -115,6 +140,14 @@
             <span id="comment-count-{{ post.id }}">{{ post.get_comment_count() }} comments</span>
         </span>
         {% endif %}
+    </div>
+    {% endif %}
+
+    <!-- Share count -->
+    {% set share_count = post.get_share_count() %}
+    {% if share_count > 0 %}
+    <div class="px-3 pb-1">
+        <span class="text-muted small"><i class="fas fa-share"></i> {{ share_count }} shares</span>
     </div>
     {% endif %}
 
@@ -151,8 +184,10 @@
             <i class="far fa-comment"></i> Comment
         </button>
 
-        <button class="post-action-btn" onclick="copyPostLink({{ post.id }})" style="flex: 1;">
-            <i class="fas fa-share"></i> Share
+        <button class="post-action-btn" id="share-btn-{{ post.id }}" onclick="sharePost({{ post.id }})"
+            style="flex: 1;">
+            <i class="fas fa-share"></i> <span id="share-text-{{ post.id }}">{% if current_user.is_authenticated and
+                post.is_shared_by(current_user) %}Shared{% else %}Share{% endif %}</span>
         </button>
     </div>
 

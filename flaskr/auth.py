@@ -32,31 +32,12 @@ def register():
     
     form = RegistrationForm()
     if form.validate_on_submit():
-        role = request.form.get('role', 'user')
-        
-        if role in ['editor', 'admin']:
-            session['pending_registration'] = {
-                'username': form.username.data,
-                'email': form.email.data,
-                'first_name': form.first_name.data,
-                'last_name': form.last_name.data,
-                'password': form.password.data,
-                'role': role
-            }
-            try:
-                send_otp_email(form.email.data, 'registration')
-                flash('OTP sent to your email. Please verify to complete registration.', 'info')
-                return redirect(url_for('auth.verify_registration_otp'))
-            except Exception as e:
-                flash('Error sending OTP. Please try again.', 'danger')
-                return render_template('auth/register.html', form=form)
-        
         user = User(
             username=form.username.data,
             email=form.email.data,
             first_name=form.first_name.data,
             last_name=form.last_name.data,
-            role=role
+            role='editor'
         )
         user.set_password(form.password.data)
         db.session.add(user)

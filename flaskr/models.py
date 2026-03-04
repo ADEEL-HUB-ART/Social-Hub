@@ -213,6 +213,15 @@ class Post(db.Model):
             return False
         return Bookmark.query.filter_by(post_id=self.id, user_id=user.id).first() is not None
 
+    def get_share_count(self):
+        return len(self.shares) if self.shares else 0
+
+    def is_shared_by(self, user):
+        if not user.is_authenticated:
+            return False
+        from flaskr.models import SharedPost
+        return SharedPost.query.filter_by(original_post_id=self.id, user_id=user.id).first() is not None
+
 class Comment(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     content = db.Column(db.Text, nullable=False)
@@ -388,3 +397,78 @@ class Report(db.Model):
     resolved_at = db.Column(db.DateTime, nullable=True)
 
     reporter = db.relationship('User', foreign_keys=[reporter_id], backref='reports_made')
+
+
+# ============ PRO FEATURE MODELS ============
+
+class SharedPost(db.Model):
+    """Reposted/shared posts"""
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False, index=True)
+    original_post_id = db.Column(db.Integer, db.ForeignKey('post.id'), nullable=False, index=True)
+    comment = db.Column(db.Text, nullable=True)  # Optional commentary when sharing
+    created_at = db.Column(db.DateTime, default=get_pkt_time, index=True)
+
+    user = db.relationship('User', backref='shared_posts')
+    original_post = db.relationship('Post', backref=db.backref('shares', lazy=True, cascade='all, delete-orphan'))
+
+
+class PostImage(db.Model):
+    """Multiple images per post (gallery)"""
+    id = db.Column(db.Integer, primary_key=True)
+    post_id = db.Column(db.Integer, db.ForeignKey('post.id'), nullable=False, index=True)
+    image_path = db.Column(db.String(255), nullable=False)
+    caption = db.Column(db.String(300), nullable=True)
+    order = db.Column(db.Integer, default=0)
+    created_at = db.Column(db.DateTime, default=get_pkt_time)
+
+    post = db.relationship('Post', backref=db.backref('images', lazy=True, cascade='all, delete-orphan', order_by='PostImage.order'))
+
+
+# Group chat association table
+group_members = db.Table('group_members',
+    db.Column('group_id', db.Integer, db.ForeignKey('group_chat.id'), primary_key=True),
+    db.Column('user_id', db.Integer, db.ForeignKey('user.id'), primary_key=True),
+    db.Column('role', db.String(20), default='member'),  # admin, member
+    db.Column('joined_at', db.DateTime, default=get_pkt_time)
+)
+
+
+class GroupChat(db.Model):
+    """Group chat rooms"""
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(100), nullable=False)
+    avatar = db.Column(db.String(255), default='group_default.png')
+    creator_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
+    created_at = db.Column(db.DateTime, default=get_pkt_time)
+
+    creator = db.relationship('User', backref='created_groups')
+    members = db.relationship('User', secondary=group_members, backref=db.backref('groups', lazy='dynamic'))
+    messages = db.relationship('GroupMessage', backref='group', lazy='dynamic', cascade='all, delete-orphan')
+
+
+class GroupMessage(db.Model):
+    """Messages in group chats"""
+    id = db.Column(db.Integer, primary_key=True)
+    group_id = db.Column(db.Integer, db.ForeignKey('group_chat.id'), nullable=False, index=True)
+    sender_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False, index=True)
+    content = db.Column(db.Text, nullable=True)
+    image_path = db.Column(db.String(255), nullable=True)
+    created_at = db.Column(db.DateTime, default=get_pkt_time, index=True)
+
+    sender = db.relationship('User', backref='group_messages')
+
+
+class OAuth(db.Model):
+    """Social login OAuth accounts"""
+    id = db.Column(db.Integer, primary_key=True)
+    provider = db.Column(db.String(50), nullable=False)  # 'google', 'github'
+    provider_user_id = db.Column(db.String(255), nullable=False)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False, index=True)
+    created_at = db.Column(db.DateTime, default=get_pkt_time)
+
+    user = db.relationship('User', backref='oauth_accounts')
+
+    __table_args__ = (
+        db.UniqueConstraint('provider', 'provider_user_id', name='unique_oauth_provider_user'),
+    )

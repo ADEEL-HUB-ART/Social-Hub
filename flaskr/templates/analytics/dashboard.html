@@ -1,0 +1,222 @@
+{% extends "base.html" %}
+
+{% block title %}My Analytics — SocialHub{% endblock %}
+
+{% block content %}
+<div class="container py-4">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <h2 class="fw-bold"><i class="fas fa-chart-line me-2 text-primary"></i>My Analytics</h2>
+    </div>
+
+    <!-- Stats Cards -->
+    <div class="row g-3 mb-4">
+        <div class="col-6 col-md-4 col-lg-2">
+            <div class="card text-center shadow-sm border-0">
+                <div class="card-body py-3">
+                    <h3 class="fw-bold text-primary mb-0">{{ total_posts }}</h3>
+                    <small class="text-muted">Posts</small>
+                </div>
+            </div>
+        </div>
+        <div class="col-6 col-md-4 col-lg-2">
+            <div class="card text-center shadow-sm border-0">
+                <div class="card-body py-3">
+                    <h3 class="fw-bold text-success mb-0">{{ total_views }}</h3>
+                    <small class="text-muted">Views</small>
+                </div>
+            </div>
+        </div>
+        <div class="col-6 col-md-4 col-lg-2">
+            <div class="card text-center shadow-sm border-0">
+                <div class="card-body py-3">
+                    <h3 class="fw-bold text-danger mb-0">{{ total_likes }}</h3>
+                    <small class="text-muted">Likes</small>
+                </div>
+            </div>
+        </div>
+        <div class="col-6 col-md-4 col-lg-2">
+            <div class="card text-center shadow-sm border-0">
+                <div class="card-body py-3">
+                    <h3 class="fw-bold text-warning mb-0">{{ total_comments }}</h3>
+                    <small class="text-muted">Comments</small>
+                </div>
+            </div>
+        </div>
+        <div class="col-6 col-md-4 col-lg-2">
+            <div class="card text-center shadow-sm border-0">
+                <div class="card-body py-3">
+                    <h3 class="fw-bold text-info mb-0">{{ total_shares }}</h3>
+                    <small class="text-muted">Shares</small>
+                </div>
+            </div>
+        </div>
+        <div class="col-6 col-md-4 col-lg-2">
+            <div class="card text-center shadow-sm border-0">
+                <div class="card-body py-3">
+                    <h3 class="fw-bold mb-0" style="color:#e056a0;">{{ follower_count }}</h3>
+                    <small class="text-muted">Followers</small>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="row g-4">
+        <!-- Engagement Chart -->
+        <div class="col-lg-8">
+            <div class="card shadow-sm border-0">
+                <div class="card-header bg-transparent fw-bold">
+                    <i class="fas fa-chart-bar me-1"></i> 30-Day Engagement
+                </div>
+                <div class="card-body">
+                    <canvas id="engagementChart" height="250"></canvas>
+                </div>
+            </div>
+        </div>
+
+        <!-- Reaction Breakdown -->
+        <div class="col-lg-4">
+            <div class="card shadow-sm border-0">
+                <div class="card-header bg-transparent fw-bold">
+                    <i class="fas fa-smile me-1"></i> Reactions
+                </div>
+                <div class="card-body">
+                    <canvas id="reactionChart" height="250"></canvas>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Top Posts -->
+    <div class="card shadow-sm border-0 mt-4">
+        <div class="card-header bg-transparent fw-bold">
+            <i class="fas fa-trophy me-1 text-warning"></i> Top Posts by Views
+        </div>
+        <div class="card-body p-0">
+            <div class="table-responsive">
+                <table class="table table-hover mb-0">
+                    <thead>
+                        <tr>
+                            <th>Post</th>
+                            <th class="text-center">Views</th>
+                            <th class="text-center">Likes</th>
+                            <th class="text-center">Comments</th>
+                            <th class="text-center">Shares</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for post in top_posts %}
+                        <tr>
+                            <td>
+                                <a href="{{ url_for('blog.post', id=post.id) }}"
+                                    class="text-decoration-none fw-semibold">
+                                    {{ post.title[:50] }}{% if post.title|length > 50 %}...{% endif %}
+                                </a>
+                                <br><small class="text-muted">{{ post.created_at.strftime('%b %d, %Y') }}</small>
+                            </td>
+                            <td class="text-center">{{ post.views }}</td>
+                            <td class="text-center">{{ post.get_like_count() }}</td>
+                            <td class="text-center">{{ post.get_comment_count() }}</td>
+                            <td class="text-center">{{ post.get_share_count() }}</td>
+                            <td>
+                                <a href="{{ url_for('analytics.post_detail', post_id=post.id) }}"
+                                    class="btn btn-sm btn-outline-primary">
+                                    <i class="fas fa-chart-line"></i>
+                                </a>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                        {% if not top_posts %}
+                        <tr>
+                            <td colspan="6" class="text-center text-muted py-4">No posts yet. Start writing!</td>
+                        </tr>
+                        {% endif %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script>
+    // Engagement Chart
+    const likesData = {{ daily_likes | tojson }};
+    const commentsData = {{ daily_comments | tojson }};
+
+    // Build 30-day labels
+    const labels = [];
+    const likeCounts = [];
+    const commentCounts = [];
+    const today = new Date();
+
+    for (let i = 29; i >= 0; i--) {
+        const d = new Date(today);
+        d.setDate(d.getDate() - i);
+        const dateStr = d.toISOString().split('T')[0];
+        labels.push(d.toLocaleDateString('en', { month: 'short', day: 'numeric' }));
+
+        const likeEntry = likesData.find(l => l.date === dateStr);
+        likeCounts.push(likeEntry ? likeEntry.count : 0);
+
+        const commentEntry = commentsData.find(c => c.date === dateStr);
+        commentCounts.push(commentEntry ? commentEntry.count : 0);
+    }
+
+    new Chart(document.getElementById('engagementChart'), {
+        type: 'line',
+        data: {
+            labels: labels,
+            datasets: [
+                {
+                    label: 'Likes',
+                    data: likeCounts,
+                    borderColor: '#e74c3c',
+                    backgroundColor: 'rgba(231,76,60,0.1)',
+                    fill: true,
+                    tension: 0.4
+                },
+                {
+                    label: 'Comments',
+                    data: commentCounts,
+                    borderColor: '#3498db',
+                    backgroundColor: 'rgba(52,152,219,0.1)',
+                    fill: true,
+                    tension: 0.4
+                }
+            ]
+        },
+        options: {
+            responsive: true,
+            plugins: { legend: { position: 'top' } },
+            scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } } }
+        }
+    });
+
+    // Reaction Breakdown
+    const reactionData = {{ reaction_breakdown | tojson }};
+    const reactionLabels = reactionData.map(r => r[0]);
+    const reactionCounts = reactionData.map(r => r[1]);
+    const reactionColors = {
+        'like': '#3b82f6', 'love': '#ef4444', 'haha': '#f59e0b',
+        'wow': '#8b5cf6', 'sad': '#6b7280', 'angry': '#dc2626'
+    };
+
+    new Chart(document.getElementById('reactionChart'), {
+        type: 'doughnut',
+        data: {
+            labels: reactionLabels.map(l => l.charAt(0).toUpperCase() + l.slice(1)),
+            datasets: [{
+                data: reactionCounts,
+                backgroundColor: reactionLabels.map(l => reactionColors[l] || '#94a3b8')
+            }]
+        },
+        options: {
+            responsive: true,
+            plugins: { legend: { position: 'bottom' } }
+        }
+    });
+</script>
+{% endblock %}

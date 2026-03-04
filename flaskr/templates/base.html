@@ -10,6 +10,7 @@
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
     <link href="{{ url_for('static', filename='css/style.css') }}" rel="stylesheet">
     <meta name="csrf-token" content="{{ csrf_token() if csrf_token is defined else '' }}">
+    {% block extra_css %}{% endblock %}
 </head>
 
 <body>
@@ -54,12 +55,10 @@
 
         <!-- Right: Icons + Profile -->
         <div class="fb-nav-right">
-            {% if current_user.is_editor %}
             <a class="fb-nav-icon" href="{{ url_for('blog.create') }}" title="Create Post"
                 style="background:var(--fb-blue); color:#fff;">
                 <i class="fas fa-plus"></i>
             </a>
-            {% endif %}
             <a class="fb-nav-icon" href="{{ url_for('messages.inbox') }}" title="Messages">
                 <i class="fas fa-comment-dots"></i>
                 {% if unread_messages > 0 %}
@@ -108,14 +107,18 @@
                     <li><a class="dropdown-item py-2" href="{{ url_for('auth.followers') }}">
                             <i class="fas fa-users me-2"></i> Followers
                         </a></li>
-                    {% if current_user.is_editor %}
+                    <li><a class="dropdown-item py-2" href="{{ url_for('analytics.dashboard') }}">
+                            <i class="fas fa-chart-line me-2"></i> My Analytics
+                        </a></li>
+                    <li><a class="dropdown-item py-2" href="{{ url_for('messages.groups') }}">
+                            <i class="fas fa-comments me-2"></i> Group Chats
+                        </a></li>
                     <li>
                         <hr class="dropdown-divider">
                     </li>
                     <li><a class="dropdown-item py-2" href="{{ url_for('blog.create') }}">
                             <i class="fas fa-pen me-2"></i> Write Post
                         </a></li>
-                    {% endif %}
                     <li>
                         <hr class="dropdown-divider">
                     </li>
@@ -157,9 +160,13 @@
         {% block content %}{% endblock %}
     </main>
 
-
+    <!-- Notification Toast Container -->
+    <div class="position-fixed bottom-0 end-0 p-3" style="z-index:9999;">
+        <div id="notifToastContainer"></div>
+    </div>
 
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
     <script src="{{ url_for('static', filename='js/main.js') }}"></script>
 
     <script>
@@ -329,6 +336,272 @@
                     alert('Error deleting comment');
                 });
         }
+
+        // ─── React to Post (emoji reactions) ───
+        function reactPost(postId, reactionType) {
+            const formData = new FormData();
+            formData.append('csrf_token', _csrfToken);
+            formData.append('reaction_type', reactionType);
+
+            fetch('/blog/react/' + postId, { method: 'POST', body: formData })
+                .then(r => r.json())
+                .then(data => {
+                    if (data.success) {
+                        const emojis = { like: '👍', love: '❤️', haha: '😂', wow: '😮', sad: '😢', angry: '😡' };
+                        const labels = { like: 'Like', love: 'Love', haha: 'Haha', wow: 'Wow', sad: 'Sad', angry: 'Angry' };
+                        const btn = document.getElementById('like-btn-' + postId);
+                        const countEl = document.getElementById('like-count-' + postId);
+                        if (data.removed) {
+                            btn.classList.remove('liked');
+                            btn.innerHTML = '<i class="far fa-thumbs-up"></i> Like';
+                        } else {
+                            btn.classList.add('liked');
+                            btn.innerHTML = '<span style="font-size:1.1rem;">' + emojis[reactionType] + '</span> ' + labels[reactionType];
+                        }
+                        if (countEl) {
+                            if (data.total > 0) {
+                                let icons = '';
+                                for (let rt in data.counts) { icons += '<span style="font-size:1rem;">' + emojis[rt] + '</span>'; }
+                                countEl.innerHTML = icons + ' <span class="like-num">' + data.total + '</span>';
+                            } else {
+                                countEl.innerHTML = '';
+                            }
+                        }
+                    }
+                })
+                .catch(err => console.error('React error:', err));
+        }
+
+        // ─── Share/Repost a Post ───
+        function sharePost(postId) {
+            const formData = new FormData();
+            formData.append('csrf_token', _csrfToken);
+
+            fetch('/blog/share/' + postId, { method: 'POST', body: formData })
+                .then(r => r.json())
+                .then(data => {
+                    if (data.success) {
+                        const textEl = document.getElementById('share-text-' + postId);
+                        const btn = document.getElementById('share-btn-' + postId);
+                        if (data.shared) {
+                            if (textEl) textEl.textContent = 'Shared';
+                            if (btn) btn.classList.add('liked');
+                        } else {
+                            if (textEl) textEl.textContent = 'Share';
+                            if (btn) btn.classList.remove('liked');
+                        }
+                    }
+                })
+                .catch(err => console.error('Share error:', err));
+        }
+
+        // ─── Toggle Bookmark ───
+        function toggleBookmark(postId) {
+            const formData = new FormData();
+            formData.append('csrf_token', _csrfToken);
+
+            fetch('/blog/bookmark/' + postId, { method: 'POST', body: formData })
+                .then(r => r.json())
+                .then(data => {
+                    if (data.success) {
+                        const textEl = document.getElementById('bookmark-text-' + postId);
+                        if (textEl) textEl.textContent = data.bookmarked ? 'Unsave Post' : 'Save Post';
+                    }
+                })
+                .catch(err => console.error('Bookmark error:', err));
+        }
+
+        // ─── Copy Post Link ───
+        function copyPostLink(postId) {
+            const url = window.location.origin + '/blog/post/' + postId;
+            navigator.clipboard.writeText(url).then(() => {
+                const toast = document.getElementById('copy-toast');
+                if (toast) { toast.style.display = 'block'; setTimeout(() => toast.style.display = 'none', 2000); }
+            });
+        }
+
+        // ─── Report Modal ───
+        function showReportModal(type, id) {
+            document.getElementById('report-type').value = type;
+            document.getElementById('report-target-id').value = id;
+            new bootstrap.Modal(document.getElementById('reportModal')).show();
+        }
+
+        function submitReport() {
+            const formData = new FormData();
+            formData.append('csrf_token', _csrfToken);
+            formData.append('report_type', document.getElementById('report-type').value);
+            formData.append('target_id', document.getElementById('report-target-id').value);
+            formData.append('reason', document.getElementById('report-reason').value);
+            formData.append('description', document.getElementById('report-description').value);
+
+            fetch('/blog/report', { method: 'POST', body: formData })
+                .then(r => r.json())
+                .then(data => {
+                    bootstrap.Modal.getInstance(document.getElementById('reportModal')).hide();
+                    alert(data.message || 'Report submitted.');
+                })
+                .catch(err => console.error('Report error:', err));
+        }
+
+        // ─── Block User ───
+        function blockUser(userId) {
+            if (!confirm('Block this user? They won\'t be able to see your content.')) return;
+            const formData = new FormData();
+            formData.append('csrf_token', _csrfToken);
+            fetch('/auth/user/' + userId + '/block', { method: 'POST', body: formData })
+                .then(r => { if (r.ok) location.reload(); })
+                .catch(err => console.error('Block error:', err));
+        }
+
+        // ─── Friend Actions ───
+        function addFriend(userId) {
+            const formData = new FormData();
+            formData.append('csrf_token', _csrfToken);
+            fetch('/auth/user/' + userId + '/add-friend', { method: 'POST', body: formData })
+                .then(r => { if (r.ok) location.reload(); })
+                .catch(err => console.error('Add friend error:', err));
+        }
+
+        function acceptFriend(userId) {
+            const formData = new FormData();
+            formData.append('csrf_token', _csrfToken);
+            fetch('/auth/user/' + userId + '/accept-friend', { method: 'POST', body: formData })
+                .then(r => { if (r.ok) location.reload(); })
+                .catch(err => console.error('Accept friend error:', err));
+        }
+
+        function declineFriend(userId) {
+            const formData = new FormData();
+            formData.append('csrf_token', _csrfToken);
+            fetch('/auth/user/' + userId + '/decline-friend', { method: 'POST', body: formData })
+                .then(r => { if (r.ok) location.reload(); })
+                .catch(err => console.error('Decline friend error:', err));
+        }
+
+        function removeFriend(userId) {
+            if (!confirm('Remove this friend?')) return;
+            const formData = new FormData();
+            formData.append('csrf_token', _csrfToken);
+            fetch('/auth/user/' + userId + '/remove-friend', { method: 'POST', body: formData })
+                .then(r => { if (r.ok) location.reload(); })
+                .catch(err => console.error('Remove friend error:', err));
+        }
+    </script>
+
+    <!-- SocketIO Real-time Notifications -->
+    <script>
+        {% if current_user.is_authenticated %}
+        (function () {
+            const socket = io();
+            socket.on('new_notification', function (data) {
+                // Update badge
+                const badges = document.querySelectorAll('.badge-notif');
+                // Show toast
+                const container = document.getElementById('notifToastContainer');
+                if (container) {
+                    const toast = document.createElement('div');
+                    toast.className = 'toast show align-items-center text-white bg-primary border-0 mb-2';
+                    toast.setAttribute('role', 'alert');
+                    toast.innerHTML = `
+                    <div class="d-flex">
+                        <div class="toast-body">
+                            <i class="fas fa-bell me-1"></i> ${data.message}
+                        </div>
+                        <button type="button" class="btn-close btn-close-white me-2 m-auto" onclick="this.closest('.toast').remove()"></button>
+                    </div>`;
+                    container.appendChild(toast);
+                    setTimeout(() => toast.remove(), 5000);
+                }
+                // Increment notification badge
+                const navBadge = document.querySelector('.fb-nav-tab[title="Notifications"] .badge-notif');
+                if (navBadge) {
+                    let count = parseInt(navBadge.textContent) || 0;
+                    navBadge.textContent = count + 1;
+                } else {
+                    const bellLink = document.querySelector('.fb-nav-tab[title="Notifications"]');
+                    if (bellLink) {
+                        const badge = document.createElement('span');
+                        badge.className = 'badge-notif';
+                        badge.textContent = '1';
+                        bellLink.appendChild(badge);
+                    }
+                }
+            });
+        })();
+        {% endif %}
+    </script>
+
+    <!-- @Mention Autocomplete -->
+    <script>
+        (function () {
+            document.addEventListener('input', function (e) {
+                const el = e.target;
+                if (el.tagName !== 'TEXTAREA' && el.tagName !== 'INPUT') return;
+                const val = el.value;
+                const cursorPos = el.selectionStart;
+                const textBefore = val.substring(0, cursorPos);
+                const mentionMatch = textBefore.match(/@(\w{1,20})$/);
+
+                let dropdown = document.getElementById('mention-dropdown');
+                if (!mentionMatch) {
+                    if (dropdown) dropdown.remove();
+                    return;
+                }
+
+                const query = mentionMatch[1];
+                fetch('/api/users/suggest?q=' + encodeURIComponent(query))
+                    .then(r => r.json())
+                    .then(users => {
+                        if (!dropdown) {
+                            dropdown = document.createElement('div');
+                            dropdown.id = 'mention-dropdown';
+                            dropdown.style.cssText = 'position:absolute;z-index:9999;background:#fff;border:1px solid #ddd;border-radius:8px;box-shadow:0 4px 12px rgba(0,0,0,0.15);max-height:200px;overflow-y:auto;width:250px;';
+                            document.body.appendChild(dropdown);
+                        }
+                        const rect = el.getBoundingClientRect();
+                        dropdown.style.top = (rect.bottom + window.scrollY) + 'px';
+                        dropdown.style.left = rect.left + 'px';
+
+                        if (users.length === 0) { dropdown.remove(); return; }
+
+                        dropdown.innerHTML = users.map(u => `
+                        <div class="d-flex align-items-center gap-2 p-2" style="cursor:pointer;" onmousedown="insertMention(this, '${u.username}')">
+                            <img src="/static/uploads/${u.avatar}" class="rounded-circle" width="28" height="28" style="object-fit:cover;" onerror="this.src='/static/images/default-avatar.svg'">
+                            <div><strong style="font-size:0.85rem;">${u.name}</strong><br><small class="text-muted">@${u.username}</small></div>
+                        </div>
+                    `).join('');
+                    });
+            });
+
+            window.insertMention = function (el, username) {
+                const active = document.activeElement || document.querySelector('textarea:focus, input:focus');
+                // Find the textarea that triggered this
+                const textareas = document.querySelectorAll('textarea, input[type=text]');
+                let target = null;
+                textareas.forEach(ta => {
+                    const val = ta.value;
+                    if (val.match(/@\w{1,20}$/)) target = ta;
+                });
+                if (target) {
+                    const val = target.value;
+                    const cursorPos = target.selectionStart;
+                    const textBefore = val.substring(0, cursorPos);
+                    const newText = textBefore.replace(/@\w{1,20}$/, '@' + username + ' ') + val.substring(cursorPos);
+                    target.value = newText;
+                    target.focus();
+                    const newPos = textBefore.replace(/@\w{1,20}$/, '@' + username + ' ').length;
+                    target.setSelectionRange(newPos, newPos);
+                }
+                document.getElementById('mention-dropdown')?.remove();
+            };
+
+            document.addEventListener('click', function (e) {
+                if (!e.target.closest('#mention-dropdown')) {
+                    document.getElementById('mention-dropdown')?.remove();
+                }
+            });
+        })();
     </script>
 
     {% block scripts %}{% endblock %}

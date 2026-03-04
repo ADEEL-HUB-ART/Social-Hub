@@ -3,8 +3,9 @@ from flask import Blueprint, render_template, redirect, url_for, flash, request,
 from flask_login import login_required, current_user
 from werkzeug.utils import secure_filename
 from datetime import datetime
+
 from flaskr import db, csrf
-from flaskr.models import Post, Category, Tag, Comment, PostLike, PostView, CommentLike, Reaction, Bookmark, Report
+from flaskr.models import Post, Category, Tag, Comment, PostLike, PostView, CommentLike, Reaction, Bookmark, Report, SharedPost, PostImage
 from flaskr.forms import PostForm, CommentForm
 from flaskr.notifications import create_notification
 
@@ -20,294 +21,338 @@ def index():
 @bp.route('/post/<int:id>')
 def post(id):
     post = Post.query.get_or_404(id)
-    if not post.published and post.author != current_user and not current_user.is_admin:
-        abort(404)
-
+    
+    # Track view
     if current_user.is_authenticated:
-        existing_view = PostView.query.filter_by(post_id=id, user_id=current_user.id).first()
-        if not existing_view:
-            new_view = PostView(post_id=id, user_id=current_user.id)
-            db.session.add(new_view)
+        existing = PostView.query.filter_by(post_id=id, user_id=current_user.id).first()
+        if not existing:
+            view = PostView(post_id=id, user_id=current_user.id, ip_address=request.remote_addr)
+            db.session.add(view)
             post.views += 1
             db.session.commit()
     else:
-        ip_address = request.remote_addr
-        existing_view = PostView.query.filter_by(post_id=id, ip_address=ip_address).first()
-        if not existing_view:
-            new_view = PostView(post_id=id, ip_address=ip_address)
-            db.session.add(new_view)
+        ip = request.remote_addr
+        existing = PostView.query.filter_by(post_id=id, ip_address=ip, user_id=None).first()
+        if not existing:
+            view = PostView(post_id=id, ip_address=ip)
+            db.session.add(view)
             post.views += 1
             db.session.commit()
 
-    from sqlalchemy import and_
-    comments = Comment.query.filter(and_(
-        Comment.post_id == id,
-        Comment.is_approved == True,
-        Comment.parent_comment_id.is_(None)
-    )).order_by(Comment.created_at.desc()).all()
-
-    comment_form = CommentForm()
-
-    return render_template('blog/post.html',
-                         post=post,
-                         comments=comments,
-                         comment_form=comment_form)
-
+    comments = Comment.query.filter_by(post_id=id, parent_comment_id=None, is_approved=True)\
+        .order_by(Comment.created_at.desc()).all()
+    form = CommentForm()
+    categories = Category.query.all()
+    
+    return render_template('blog/post.html', post=post, comments=comments, form=form, categories=categories)
 
 @bp.route('/create', methods=['GET', 'POST'])
 @login_required
 def create():
     if not current_user.is_editor:
-        flash('Only editors and administrators can create posts.', 'danger')
-        return redirect(url_for('blog.index'))
-
+        abort(403)
+    
     form = PostForm()
-    form.category.choices = [(0, 'Select a category')] + [(c.id, c.name) for c in Category.query.all()]
-    form.tags.choices = [(t.id, t.name) for t in Tag.query.all()]
-
-    if request.method == 'POST':
-        content = request.form.get('content', '').strip()
-        if not content:
-            flash('Please write something for your post.', 'warning')
-            return render_template('blog/create.html', form=form)
-
-        title = request.form.get('title', '').strip()
-        if not title:
-            title = content[:50].strip()
-            if len(content) > 50:
-                title += '...'
-
-        import time
-        import re
-        base_slug = re.sub(r'[^a-z0-9]+', '-', title.lower())[:100].strip('-')
-        slug = f"{base_slug}-{int(time.time())}"
-
+    categories = Category.query.all()
+    tags = Tag.query.all()
+    form.category.choices = [(0, 'Select Category')] + [(c.id, c.name) for c in categories]
+    form.tags.choices = [(t.id, t.name) for t in tags]
+    
+    if form.validate_on_submit():
+        from slugify import slugify as _slugify  # python-slugify
+        
+        title = form.title.data or 'Untitled Post'
+        slug = _slugify(title) or f'post-{int(datetime.utcnow().timestamp())}'
+        
+        # Ensure unique slug
+        existing = Post.query.filter_by(slug=slug).first()
+        if existing:
+            slug = f"{slug}-{int(datetime.utcnow().timestamp())}"
+        
         post = Post(
             title=title,
             slug=slug,
-            content=content,
-            excerpt=request.form.get('excerpt', ''),
-            published=True,
-            published_at=datetime.utcnow(),
-            author=current_user,
-            category_id=None
+            content=form.content.data,
+            excerpt=form.excerpt.data or form.content.data[:200],
+            user_id=current_user.id,
+            published=form.published.data,
+            published_at=datetime.utcnow() if form.published.data else None
         )
-
-        if 'featured_image' in request.files:
-            file = request.files['featured_image']
-            if file and file.filename:
-                filename = secure_filename(file.filename)
-                file.save(os.path.join('flaskr/static/uploads', filename))
-                post.featured_image = filename
-
-        if 'featured_video' in request.files:
-            file = request.files['featured_video']
-            if file and file.filename:
-                video_filename = secure_filename(file.filename)
-                video_dir = os.path.join('flaskr/static/uploads/videos')
-                os.makedirs(video_dir, exist_ok=True)
-                file.save(os.path.join(video_dir, video_filename))
-                post.featured_video = video_filename
-
+        
+        if form.category.data and form.category.data != 0:
+            post.category_id = form.category.data
+        
+        if form.tags.data:
+            selected_tags = Tag.query.filter(Tag.id.in_(form.tags.data)).all()
+            post.tags = selected_tags
+        
+        # Handle featured image
+        if form.featured_image.data:
+            file = form.featured_image.data
+            filename = secure_filename(f"{int(datetime.utcnow().timestamp())}_{file.filename}")
+            from flask import current_app
+            filepath = os.path.join(current_app.root_path, 'static', 'uploads', filename)
+            os.makedirs(os.path.dirname(filepath), exist_ok=True)
+            file.save(filepath)
+            post.featured_image = filename
+        
+        # Handle featured video
+        if form.featured_video.data:
+            file = form.featured_video.data
+            filename = secure_filename(f"vid_{int(datetime.utcnow().timestamp())}_{file.filename}")
+            from flask import current_app
+            filepath = os.path.join(current_app.root_path, 'static', 'uploads', filename)
+            os.makedirs(os.path.dirname(filepath), exist_ok=True)
+            file.save(filepath)
+            post.featured_video = filename
+        
         post.calculate_reading_time()
-
         db.session.add(post)
         db.session.commit()
+        
+        # Handle gallery images (multi-image upload)
+        gallery_files = request.files.getlist('gallery_images')
+        for idx, gfile in enumerate(gallery_files):
+            if gfile and gfile.filename:
+                gfilename = secure_filename(f"gallery_{post.id}_{idx}_{gfile.filename}")
+                from flask import current_app
+                gpath = os.path.join(current_app.root_path, 'static', 'uploads', gfilename)
+                os.makedirs(os.path.dirname(gpath), exist_ok=True)
+                gfile.save(gpath)
+                img = PostImage(post_id=post.id, image_path=gfilename, order=idx)
+                db.session.add(img)
+        
+        db.session.commit()
+        
+        # Process mentions
+        from flaskr.mentions import notify_mentioned_users
+        notify_mentioned_users(post.content, current_user, post_id=post.id)
+        
         flash('Post created successfully!', 'success')
         return redirect(url_for('blog.post', id=post.id))
-
-    return render_template('blog/create.html', form=form)
+    
+    return render_template('blog/create.html', form=form, categories=categories, tags=tags)
 
 @bp.route('/edit/<int:id>', methods=['GET', 'POST'])
 @login_required
 def edit(id):
     post = Post.query.get_or_404(id)
-    if not current_user.is_admin and post.author != current_user:
+    if post.user_id != current_user.id and not current_user.is_admin:
         abort(403)
-
-    form = PostForm()
-    form.category.choices = [(0, 'Select a category')] + [(c.id, c.name) for c in Category.query.all()]
-    form.tags.choices = [(t.id, t.name) for t in Tag.query.all()]
-
+    
+    form = PostForm(obj=post)
+    categories = Category.query.all()
+    tags = Tag.query.all()
+    form.category.choices = [(0, 'Select Category')] + [(c.id, c.name) for c in categories]
+    form.tags.choices = [(t.id, t.name) for t in tags]
+    
     if form.validate_on_submit():
-        post.title = form.title.data
-        post.slug = form.title.data.lower().replace(' ', '-')
+        post.title = form.title.data or post.title
         post.content = form.content.data
-        post.excerpt = form.excerpt.data
+        post.excerpt = form.excerpt.data or form.content.data[:200]
+        
+        if form.category.data and form.category.data != 0:
+            post.category_id = form.category.data
+        
+        if form.tags.data:
+            selected_tags = Tag.query.filter(Tag.id.in_(form.tags.data)).all()
+            post.tags = selected_tags
+        
+        was_draft = not post.published
         post.published = form.published.data
-        if form.published.data and not post.published_at:
+        if was_draft and post.published:
             post.published_at = datetime.utcnow()
-        post.category_id = form.category.data if form.category.data else None
-
-        post.tags = []
-        for tag_id in form.tags.data:
-            tag = Tag.query.get(tag_id)
-            if tag:
-                post.tags.append(tag)
-
+        
         if form.featured_image.data:
-            filename = secure_filename(form.featured_image.data.filename)
-            form.featured_image.data.save(os.path.join('flaskr/static/uploads', filename))
+            file = form.featured_image.data
+            filename = secure_filename(f"{int(datetime.utcnow().timestamp())}_{file.filename}")
+            from flask import current_app
+            filepath = os.path.join(current_app.root_path, 'static', 'uploads', filename)
+            os.makedirs(os.path.dirname(filepath), exist_ok=True)
+            file.save(filepath)
             post.featured_image = filename
-
+        
         if form.featured_video.data:
-            video_filename = secure_filename(form.featured_video.data.filename)
-            video_dir = os.path.join('flaskr/static/uploads/videos')
-            os.makedirs(video_dir, exist_ok=True)
-            form.featured_video.data.save(os.path.join(video_dir, video_filename))
-            post.featured_video = video_filename
-
+            file = form.featured_video.data
+            filename = secure_filename(f"vid_{int(datetime.utcnow().timestamp())}_{file.filename}")
+            from flask import current_app
+            filepath = os.path.join(current_app.root_path, 'static', 'uploads', filename)
+            os.makedirs(os.path.dirname(filepath), exist_ok=True)
+            file.save(filepath)
+            post.featured_video = filename
+        
+        # Handle gallery images
+        gallery_files = request.files.getlist('gallery_images')
+        existing_count = len(post.images) if post.images else 0
+        for idx, gfile in enumerate(gallery_files):
+            if gfile and gfile.filename:
+                gfilename = secure_filename(f"gallery_{post.id}_{existing_count + idx}_{gfile.filename}")
+                from flask import current_app
+                gpath = os.path.join(current_app.root_path, 'static', 'uploads', gfilename)
+                os.makedirs(os.path.dirname(gpath), exist_ok=True)
+                gfile.save(gpath)
+                img = PostImage(post_id=post.id, image_path=gfilename, order=existing_count + idx)
+                db.session.add(img)
+        
         post.calculate_reading_time()
-
         db.session.commit()
+        
+        # Process mentions
+        from flaskr.mentions import notify_mentioned_users
+        notify_mentioned_users(post.content, current_user, post_id=post.id)
+        
         flash('Post updated successfully!', 'success')
         return redirect(url_for('blog.post', id=post.id))
+    
+    if request.method == 'GET':
+        form.category.data = post.category_id or 0
+        form.tags.data = [t.id for t in post.tags]
+        form.published.data = post.published
+    
+    return render_template('blog/edit.html', form=form, post=post, categories=categories, tags=tags)
 
-    form.title.data = post.title
-    form.content.data = post.content
-    form.excerpt.data = post.excerpt
-    form.published.data = post.published
-    form.category.data = post.category_id
-    form.tags.data = [t.id for t in post.tags]
-
-    return render_template('blog/edit.html', form=form, post=post)
-
-@bp.route('/delete/<int:id>')
+@bp.route('/delete/<int:id>', methods=['POST'])
 @login_required
 def delete(id):
     post = Post.query.get_or_404(id)
-    if not current_user.is_admin and post.author != current_user:
+    if post.user_id != current_user.id and not current_user.is_admin:
         abort(403)
-
     db.session.delete(post)
     db.session.commit()
-    flash('Post deleted successfully!', 'success')
-    return redirect(url_for('blog.index'))
+    flash('Post deleted.', 'info')
+    return redirect(url_for('main.index'))
 
 @bp.route('/category/<int:category_id>')
 def category(category_id):
     """View all posts in a category"""
     category = Category.query.get_or_404(category_id)
     page = request.args.get('page', 1, type=int)
-
     posts = Post.query.filter_by(category_id=category_id, published=True)\
         .order_by(Post.created_at.desc())\
         .paginate(page=page, per_page=6, error_out=False)
-
     return render_template('blog/category.html', category=category, posts=posts)
 
 
 # ============ LIKES ============
 
-@bp.route('/post/<int:post_id>/like', methods=['POST'])
+@bp.route('/like/<int:post_id>', methods=['POST'])
 @login_required
-@csrf.exempt
 def like_post(post_id):
     post = Post.query.get_or_404(post_id)
+    existing = PostLike.query.filter_by(user_id=current_user.id, post_id=post_id).first()
     
-    existing_like = PostLike.query.filter_by(post_id=post_id, user_id=current_user.id).first()
-    
-    if existing_like:
-        db.session.delete(existing_like)
+    if existing:
+        db.session.delete(existing)
         db.session.commit()
-        liked = False
-    else:
-        new_like = PostLike(post_id=post_id, user_id=current_user.id)
-        db.session.add(new_like)
-        db.session.commit()
-        create_notification(post.user_id, current_user.id, 'like', post_id=post_id)
-        liked = True
+        return jsonify({'success': True, 'liked': False, 'count': post.get_like_count()})
     
-    return jsonify({'liked': liked, 'like_count': post.get_like_count()})
+    like = PostLike(user_id=current_user.id, post_id=post_id)
+    db.session.add(like)
+    db.session.commit()
+    
+    create_notification(post.user_id, current_user.id, 'like', post_id=post_id)
+    return jsonify({'success': True, 'liked': True, 'count': post.get_like_count()})
 
 
 # ============ REACTIONS ============
 
-@bp.route('/post/<int:post_id>/react', methods=['POST'])
+@bp.route('/react/<int:post_id>', methods=['POST'])
 @login_required
-@csrf.exempt
 def react_post(post_id):
     """Add, change, or remove an emoji reaction on a post"""
     post = Post.query.get_or_404(post_id)
     reaction_type = request.form.get('reaction_type', 'like')
     
-    valid_types = ['like', 'love', 'haha', 'wow', 'sad', 'angry']
-    if reaction_type not in valid_types:
-        return jsonify({'success': False, 'error': 'Invalid reaction'}), 400
-    
-    existing = Reaction.query.filter_by(post_id=post_id, user_id=current_user.id).first()
+    existing = Reaction.query.filter_by(user_id=current_user.id, post_id=post_id).first()
     
     if existing:
         if existing.reaction_type == reaction_type:
             db.session.delete(existing)
             db.session.commit()
-            current_reaction = None
+            return jsonify({
+                'success': True, 'removed': True,
+                'counts': post.get_reaction_counts(), 'total': post.get_total_reactions()
+            })
         else:
             existing.reaction_type = reaction_type
             db.session.commit()
-            current_reaction = reaction_type
-    else:
-        new_reaction = Reaction(post_id=post_id, user_id=current_user.id, reaction_type=reaction_type)
-        db.session.add(new_reaction)
-        db.session.commit()
-        if post.user_id != current_user.id:
-            create_notification(post.user_id, current_user.id, 'like', post_id=post_id)
-        current_reaction = reaction_type
+            return jsonify({
+                'success': True, 'changed': True,
+                'counts': post.get_reaction_counts(), 'total': post.get_total_reactions()
+            })
     
+    reaction = Reaction(user_id=current_user.id, post_id=post_id, reaction_type=reaction_type)
+    db.session.add(reaction)
+    db.session.commit()
+    
+    create_notification(post.user_id, current_user.id, 'like', post_id=post_id)
     return jsonify({
-        'success': True,
-        'current_reaction': current_reaction,
-        'reaction_counts': post.get_reaction_counts(),
-        'total_reactions': post.get_total_reactions()
+        'success': True, 'added': True,
+        'counts': post.get_reaction_counts(), 'total': post.get_total_reactions()
     })
 
 
 # ============ BOOKMARKS ============
 
-@bp.route('/post/<int:post_id>/bookmark', methods=['POST'])
+@bp.route('/bookmark/<int:post_id>', methods=['POST'])
 @login_required
-@csrf.exempt
 def toggle_bookmark(post_id):
     """Toggle bookmark on a post"""
     post = Post.query.get_or_404(post_id)
-    
-    existing = Bookmark.query.filter_by(post_id=post_id, user_id=current_user.id).first()
+    existing = Bookmark.query.filter_by(user_id=current_user.id, post_id=post_id).first()
     
     if existing:
         db.session.delete(existing)
         db.session.commit()
-        bookmarked = False
-    else:
-        new_bookmark = Bookmark(post_id=post_id, user_id=current_user.id)
-        db.session.add(new_bookmark)
-        db.session.commit()
-        bookmarked = True
+        return jsonify({'success': True, 'bookmarked': False})
     
-    return jsonify({'success': True, 'bookmarked': bookmarked})
+    bookmark = Bookmark(user_id=current_user.id, post_id=post_id)
+    db.session.add(bookmark)
+    db.session.commit()
+    return jsonify({'success': True, 'bookmarked': True})
+
+
+# ============ SHARING / REPOST ============
+
+@bp.route('/share/<int:post_id>', methods=['POST'])
+@login_required
+def share_post(post_id):
+    """Share/repost a post to your timeline."""
+    post = Post.query.get_or_404(post_id)
+    comment = request.form.get('comment', '').strip()
+    
+    # Check if already shared
+    existing = SharedPost.query.filter_by(user_id=current_user.id, original_post_id=post_id).first()
+    if existing:
+        db.session.delete(existing)
+        db.session.commit()
+        return jsonify({'success': True, 'shared': False, 'count': post.get_share_count()})
+    
+    share = SharedPost(user_id=current_user.id, original_post_id=post_id, comment=comment)
+    db.session.add(share)
+    db.session.commit()
+    
+    create_notification(post.user_id, current_user.id, 'share', post_id=post_id)
+    return jsonify({'success': True, 'shared': True, 'count': post.get_share_count()})
 
 
 # ============ REPORTS ============
 
 @bp.route('/report', methods=['POST'])
 @login_required
-@csrf.exempt
 def submit_report():
     """Submit a report for a post, comment, or user"""
     report_type = request.form.get('report_type')
     target_id = request.form.get('target_id', type=int)
-    reason = request.form.get('reason', '')
+    reason = request.form.get('reason')
     description = request.form.get('description', '')
     
-    valid_types = ['post', 'comment', 'user']
-    valid_reasons = ['spam', 'harassment', 'hate_speech', 'violence', 'misinformation', 'other']
-    
-    if report_type not in valid_types or not target_id or reason not in valid_reasons:
-        return jsonify({'success': False, 'error': 'Invalid report'}), 400
+    if not all([report_type, target_id, reason]):
+        return jsonify({'success': False, 'error': 'Missing fields'}), 400
     
     existing = Report.query.filter_by(
         reporter_id=current_user.id, report_type=report_type, target_id=target_id
     ).first()
-    
     if existing:
         return jsonify({'success': False, 'error': 'Already reported'}), 400
     
@@ -321,27 +366,34 @@ def submit_report():
     db.session.add(report)
     db.session.commit()
     
-    return jsonify({'success': True, 'message': 'Report submitted. We will review it shortly.'})
+    return jsonify({'success': True, 'message': 'Report submitted successfully'})
 
 
 # ============ COMMENTS ============
 
-@bp.route('/post/<int:post_id>/comment', methods=['POST'])
+@bp.route('/comment/<int:post_id>/add', methods=['POST'])
 @login_required
-@csrf.exempt
 def add_comment_ajax(post_id):
     post = Post.query.get_or_404(post_id)
     content = request.form.get('content', '').strip()
     
     if not content:
-        return jsonify({'success': False, 'error': 'Empty comment'}), 400
+        return jsonify({'success': False, 'error': 'Comment cannot be empty'}), 400
     
-    comment = Comment(content=content, post_id=post_id, user_id=current_user.id, is_approved=True)
+    comment = Comment(
+        content=content,
+        user_id=current_user.id,
+        post_id=post_id,
+        is_approved=True
+    )
     db.session.add(comment)
     db.session.commit()
     
-    if post.user_id != current_user.id:
-        create_notification(post.user_id, current_user.id, 'comment', post_id=post_id)
+    create_notification(post.user_id, current_user.id, 'comment', post_id=post_id, comment_id=comment.id)
+    
+    # Process mentions in comments
+    from flaskr.mentions import notify_mentioned_users
+    notify_mentioned_users(content, current_user, post_id=post_id, comment_id=comment.id)
     
     return jsonify({
         'success': True,
@@ -349,94 +401,110 @@ def add_comment_ajax(post_id):
             'id': comment.id,
             'content': comment.content,
             'author': current_user.full_name,
-            'author_username': current_user.username,
             'author_avatar': current_user.avatar,
-            'created_at': comment.created_at.strftime('%b %d at %I:%M %p')
+            'created_at': comment.created_at.isoformat()
         }
     })
 
 @bp.route('/comment/<int:comment_id>/delete', methods=['POST'])
 @login_required
-@csrf.exempt
 def delete_comment(comment_id):
     comment = Comment.query.get_or_404(comment_id)
-    post = Post.query.get_or_404(comment.post_id)
-
-    if comment.user_id != current_user.id and post.user_id != current_user.id and not current_user.is_admin:
-        return jsonify({'success': False, 'error': 'Unauthorized'}), 403
-
+    if comment.user_id != current_user.id and not current_user.is_admin:
+        return jsonify({'success': False, 'error': 'Permission denied'}), 403
+    
     db.session.delete(comment)
     db.session.commit()
-
     return jsonify({'success': True})
 
 @bp.route('/comment/<int:comment_id>/edit', methods=['POST'])
 @login_required
-@csrf.exempt
 def edit_comment(comment_id):
     comment = Comment.query.get_or_404(comment_id)
-
     if comment.user_id != current_user.id and not current_user.is_admin:
-        return jsonify({'success': False, 'error': 'Unauthorized'}), 403
-
+        return jsonify({'success': False, 'error': 'Permission denied'}), 403
+    
     content = request.form.get('content', '').strip()
-
     if not content:
         return jsonify({'success': False, 'error': 'Comment cannot be empty'}), 400
-
-    if len(content) > 1000:
-        return jsonify({'success': False, 'error': 'Comment is too long (max 1000 characters)'}), 400
-
+    
     comment.content = content
     db.session.commit()
-
+    
     return jsonify({'success': True, 'content': content})
 
 @bp.route('/comment/<int:comment_id>/like', methods=['POST'])
 @login_required
-@csrf.exempt
 def like_comment(comment_id):
     comment = Comment.query.get_or_404(comment_id)
-
-    existing_like = CommentLike.query.filter_by(comment_id=comment_id, user_id=current_user.id).first()
-
-    if existing_like:
-        db.session.delete(existing_like)
+    existing = CommentLike.query.filter_by(user_id=current_user.id, comment_id=comment_id).first()
+    
+    if existing:
+        db.session.delete(existing)
         db.session.commit()
-        liked = False
-    else:
-        new_like = CommentLike(comment_id=comment_id, user_id=current_user.id)
-        db.session.add(new_like)
-        db.session.commit()
-        liked = True
-
-    return jsonify({'success': True, 'liked': liked, 'like_count': comment.get_like_count()})
+        return jsonify({'success': True, 'liked': False, 'like_count': comment.get_like_count()})
+    
+    like = CommentLike(user_id=current_user.id, comment_id=comment_id)
+    db.session.add(like)
+    db.session.commit()
+    return jsonify({'success': True, 'liked': True, 'like_count': comment.get_like_count()})
 
 @bp.route('/comment/<int:comment_id>/reply', methods=['POST'])
 @login_required
-@csrf.exempt
 def reply_comment(comment_id):
-    parent_comment = Comment.query.get_or_404(comment_id)
+    parent = Comment.query.get_or_404(comment_id)
     content = request.form.get('content', '').strip()
-
+    
     if not content:
-        return jsonify({'success': False, 'error': 'Empty reply'}), 400
-
-    reply = Comment(content=content, post_id=parent_comment.post_id, user_id=current_user.id, parent_comment_id=comment_id, is_approved=True)
+        return jsonify({'success': False, 'error': 'Reply cannot be empty'}), 400
+    
+    reply = Comment(
+        content=content,
+        user_id=current_user.id,
+        post_id=parent.post_id,
+        parent_comment_id=comment_id,
+        is_approved=True
+    )
     db.session.add(reply)
     db.session.commit()
-
-    if parent_comment.user_id != current_user.id:
-        create_notification(parent_comment.user_id, current_user.id, 'reply', post_id=parent_comment.post_id)
-
+    
+    create_notification(parent.user_id, current_user.id, 'comment', post_id=parent.post_id, comment_id=reply.id)
+    
+    # Process mentions in replies
+    from flaskr.mentions import notify_mentioned_users
+    notify_mentioned_users(content, current_user, post_id=parent.post_id, comment_id=reply.id)
+    
     return jsonify({
         'success': True,
         'reply': {
             'id': reply.id,
             'content': reply.content,
             'author': current_user.full_name,
-            'author_username': current_user.username,
             'author_avatar': current_user.avatar,
-            'created_at': reply.created_at.strftime('%b %d at %I:%M %p')
+            'created_at': reply.created_at.isoformat()
         }
     })
+
+
+# ============ GALLERY IMAGE DELETION ============
+
+@bp.route('/image/<int:image_id>/delete', methods=['POST'])
+@login_required
+def delete_gallery_image(image_id):
+    """Delete a gallery image from a post."""
+    image = PostImage.query.get_or_404(image_id)
+    post = Post.query.get_or_404(image.post_id)
+    
+    if post.user_id != current_user.id and not current_user.is_admin:
+        return jsonify({'success': False, 'error': 'Permission denied'}), 403
+    
+    # Delete file from disk
+    from flask import current_app
+    filepath = os.path.join(current_app.root_path, 'static', 'uploads', image.image_path)
+    if os.path.exists(filepath):
+        os.remove(filepath)
+    
+    db.session.delete(image)
+    db.session.commit()
+    
+    return jsonify({'success': True})

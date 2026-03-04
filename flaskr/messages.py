@@ -4,7 +4,7 @@ from werkzeug.utils import secure_filename
 import os
 import time
 from flaskr import db, csrf
-from flaskr.models import Message, User, Post
+from flaskr.models import Message, User, Post, GroupChat, GroupMessage, group_members
 from datetime import datetime
 from sqlalchemy import or_, and_
 
@@ -51,7 +51,12 @@ def inbox():
     
     conv_data.sort(key=lambda x: x['last_message'].created_at if x['last_message'] else datetime.min, reverse=True)
     
-    return render_template('messages/inbox.html', conversations=conv_data)
+    # Get user's groups
+    user_groups = GroupChat.query.filter(
+        GroupChat.members.any(User.id == current_user.id)
+    ).all()
+    
+    return render_template('messages/inbox.html', conversations=conv_data, groups=user_groups)
 
 @bp.route('/chat/<int:user_id>')
 @login_required
@@ -101,7 +106,6 @@ def send_message(user_id):
                 os.makedirs(os.path.dirname(full_path), exist_ok=True)
                 image.save(full_path)
         
-        # If only image, set content to empty string (not None)
         if not content:
             content = ''
         
@@ -113,6 +117,10 @@ def send_message(user_id):
         )
         db.session.add(message)
         db.session.commit()
+        
+        # Emit real-time notification
+        from flaskr.notifications import create_notification
+        create_notification(user_id, current_user.id, 'message')
         
         return jsonify({
             'success': True,
@@ -191,19 +199,15 @@ def user_status(user_id):
     """Get user online status"""
     user = User.query.get_or_404(user_id)
     
-    # User is online if:
-    # 1. is_online flag is True AND
-    # 2. last_seen is within last 2 minutes
     is_online = False
     last_seen_text = "Offline"
     
     if user.last_seen and user.is_online:
         time_diff = (datetime.utcnow() - user.last_seen).total_seconds()
-        if time_diff < 120:  # 2 minutes
+        if time_diff < 120:
             is_online = True
             last_seen_text = "Online"
         else:
-            # Auto-mark as offline if inactive
             user.is_online = False
             db.session.commit()
     
@@ -223,4 +227,175 @@ def user_status(user_id):
     return jsonify({
         'is_online': is_online,
         'last_seen': last_seen_text
+    })
+
+
+# ============ GROUP CHAT ============
+
+@bp.route('/groups')
+@login_required
+def groups():
+    """List all groups the user belongs to."""
+    user_groups = GroupChat.query.filter(
+        GroupChat.members.any(User.id == current_user.id)
+    ).all()
+    return render_template('messages/groups.html', groups=user_groups)
+
+
+@bp.route('/groups/create', methods=['POST'])
+@login_required
+@csrf.exempt
+def create_group():
+    """Create a new group chat."""
+    name = request.form.get('name', '').strip()
+    member_ids = request.form.getlist('members', type=int)
+    
+    if not name:
+        return jsonify({'success': False, 'error': 'Group name required'}), 400
+    
+    group = GroupChat(name=name, creator_id=current_user.id)
+    group.members.append(current_user)
+    
+    for mid in member_ids:
+        member = User.query.get(mid)
+        if member and member.id != current_user.id:
+            group.members.append(member)
+    
+    db.session.add(group)
+    db.session.commit()
+    
+    return jsonify({'success': True, 'group_id': group.id})
+
+
+@bp.route('/group/<int:group_id>')
+@login_required
+def group_chat(group_id):
+    """View a group chat."""
+    group = GroupChat.query.get_or_404(group_id)
+    
+    if current_user not in group.members:
+        flash('You are not a member of this group.', 'danger')
+        return redirect(url_for('messages.inbox'))
+    
+    messages = group.messages.order_by(GroupMessage.created_at.asc()).all()
+    
+    # Get all users for add member
+    all_users = User.query.filter(
+        User.id != current_user.id,
+        ~User.id.in_([m.id for m in group.members])
+    ).all()
+    
+    return render_template('messages/group_chat.html', group=group, messages=messages, all_users=all_users)
+
+
+@bp.route('/group/<int:group_id>/send', methods=['POST'])
+@login_required
+@csrf.exempt
+def send_group_message(group_id):
+    """Send a message to a group."""
+    group = GroupChat.query.get_or_404(group_id)
+    
+    if current_user not in group.members:
+        return jsonify({'success': False, 'error': 'Not a member'}), 403
+    
+    content = request.form.get('content', '').strip()
+    image = request.files.get('image')
+    
+    if not content and not image:
+        return jsonify({'success': False, 'error': 'Empty message'}), 400
+    
+    image_path = None
+    if image and image.filename and allowed_file(image.filename):
+        from flask import current_app
+        filename = secure_filename(f"grp_{int(time.time())}_{image.filename}")
+        image_path = os.path.join('groups', filename)
+        full_path = os.path.join(current_app.root_path, 'static', 'uploads', image_path)
+        os.makedirs(os.path.dirname(full_path), exist_ok=True)
+        image.save(full_path)
+    
+    msg = GroupMessage(
+        group_id=group_id,
+        sender_id=current_user.id,
+        content=content or '',
+        image_path=image_path
+    )
+    db.session.add(msg)
+    db.session.commit()
+    
+    return jsonify({
+        'success': True,
+        'message': {
+            'id': msg.id,
+            'content': msg.content,
+            'image_path': msg.image_path,
+            'sender_id': msg.sender_id,
+            'sender_name': current_user.full_name,
+            'sender_avatar': current_user.avatar,
+            'created_at': msg.created_at.isoformat()
+        }
+    })
+
+
+@bp.route('/group/<int:group_id>/add-member', methods=['POST'])
+@login_required
+@csrf.exempt
+def add_group_member(group_id):
+    """Add a member to a group."""
+    group = GroupChat.query.get_or_404(group_id)
+    
+    if current_user not in group.members:
+        return jsonify({'success': False, 'error': 'Not a member'}), 403
+    
+    user_id = request.form.get('user_id', type=int)
+    user = User.query.get_or_404(user_id)
+    
+    if user in group.members:
+        return jsonify({'success': False, 'error': 'Already a member'}), 400
+    
+    group.members.append(user)
+    db.session.commit()
+    
+    return jsonify({'success': True, 'username': user.username, 'name': user.full_name})
+
+
+@bp.route('/group/<int:group_id>/leave', methods=['POST'])
+@login_required
+@csrf.exempt
+def leave_group(group_id):
+    """Leave a group."""
+    group = GroupChat.query.get_or_404(group_id)
+    
+    if current_user not in group.members:
+        return jsonify({'success': False, 'error': 'Not a member'}), 403
+    
+    group.members.remove(current_user)
+    db.session.commit()
+    
+    flash(f'You left the group "{group.name}".', 'info')
+    return redirect(url_for('messages.inbox'))
+
+
+@bp.route('/group/<int:group_id>/messages')
+@login_required
+@csrf.exempt
+def get_group_messages(group_id):
+    """Get new group messages for polling."""
+    group = GroupChat.query.get_or_404(group_id)
+    after_id = request.args.get('after', 0, type=int)
+    
+    messages = GroupMessage.query.filter(
+        GroupMessage.group_id == group_id,
+        GroupMessage.id > after_id
+    ).order_by(GroupMessage.created_at.asc()).all()
+    
+    return jsonify({
+        'messages': [{
+            'id': msg.id,
+            'content': msg.content,
+            'image_path': msg.image_path,
+            'sender_id': msg.sender_id,
+            'sender_name': msg.sender.full_name,
+            'sender_avatar': msg.sender.avatar,
+            'created_at': msg.created_at.isoformat()
+        } for msg in messages]
     })

@@ -2,6 +2,10 @@
 
 {% block title %}Create Post — SocialHub{% endblock %}
 
+{% block extra_css %}
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/easymde/dist/easymde.min.css">
+{% endblock %}
+
 {% block content %}
 <div style="max-width: 680px; margin: 20px auto; padding: 0 16px;">
     <!-- Facebook-Style Create Post Composer -->
@@ -76,6 +80,15 @@
             {{ form.featured_video(id="video-upload", style="display:none;", accept="video/*",
             onchange="previewVideo(this)") }}
 
+            <!-- Gallery Images (Multi-Image Upload) -->
+            <div style="padding:0 16px;">
+                <label class="form-label fw-semibold small text-muted"><i class="fas fa-images me-1"></i>Gallery Images
+                    (optional)</label>
+                <input type="file" name="gallery_images" id="gallery-images" class="form-control form-control-sm"
+                    multiple accept="image/*" onchange="previewGallery(this)">
+                <div id="gallery-preview" class="d-flex flex-wrap gap-2 mt-2"></div>
+            </div>
+
             <!-- Submit -->
             <div style="padding:0 16px 16px;">
                 <button type="submit" class="btn btn-primary w-100 fw-bold" style="border-radius:8px; padding:10px;"
@@ -132,9 +145,45 @@
     }
 
     // Auto-expand textarea
-    document.getElementById('post-content').addEventListener('input', function () {
+    const textarea = document.getElementById('post-content');
+    textarea.addEventListener('input', function () {
         this.style.height = 'auto';
         this.style.height = Math.max(150, this.scrollHeight) + 'px';
     });
+
+    // Gallery preview
+    function previewGallery(input) {
+        const preview = document.getElementById('gallery-preview');
+        preview.innerHTML = '';
+        if (input.files) {
+            Array.from(input.files).forEach(file => {
+                const reader = new FileReader();
+                reader.onload = function (e) {
+                    const img = document.createElement('img');
+                    img.src = e.target.result;
+                    img.className = 'rounded';
+                    img.style.cssText = 'width:80px;height:80px;object-fit:cover;';
+                    preview.appendChild(img);
+                };
+                reader.readAsDataURL(file);
+            });
+        }
+    }
+</script>
+
+<script src="https://cdn.jsdelivr.net/npm/easymde/dist/easymde.min.js"></script>
+<script>
+    // Initialize EasyMDE on the content textarea
+    if (document.getElementById('post-content')) {
+        new EasyMDE({
+            element: document.getElementById('post-content'),
+            spellChecker: false,
+            autosave: { enabled: false },
+            placeholder: 'What\'s on your mind? (Supports Markdown!)',
+            toolbar: ['bold', 'italic', 'heading', '|', 'quote', 'unordered-list', 'ordered-list', '|', 'link', 'image', '|', 'preview', 'guide'],
+            status: false,
+            minHeight: '120px'
+        });
+    }
 </script>
 {% endblock %}
